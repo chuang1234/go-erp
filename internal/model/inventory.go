@@ -1,0 +1,81 @@
+package model
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// 库存变动类型
+const (
+	InvChangeIn      = "stock_in"  // 入库（采购/手动/退货回补）
+	InvChangeOut     = "stock_out" // 出库（销售发货）
+	InvChangeAdjust  = "adjust"    // 调整（盘盈/盘亏）
+	InvChangeTransfer = "transfer" // 调拨
+	InvChangeReserve = "reserve"   // 预留（订单确认，可用→锁定）
+	InvChangeRelease = "release"   // 释放预留（订单取消未发货，锁定→可用）
+	InvChangeReturn  = "return"    // 退货回补（实物退回，可用增加）
+)
+
+// 库存变动关联单据类型
+const (
+	InvRefOrder    = "order"    // 关联销售订单（出库）
+	InvRefManual   = "manual"   // 手动入库/调整
+	InvRefAdjust   = "adjust"   // 盘点调整
+	InvRefPurchase = "purchase" // 关联采购单（入库）
+)
+
+// Inventory 库存（按「仓库 + 商品」记录，一个商品可分布在多个仓库）
+type Inventory struct {
+	ID             int64          `json:"id" gorm:"primaryKey;autoIncrement"`
+	TenantID       int64          `json:"tenantId" gorm:"uniqueIndex:idx_inv_twp;not null"`
+	WarehouseID    int64          `json:"warehouseId" gorm:"uniqueIndex:idx_inv_twp;not null"`
+	ProductID      int64          `json:"productId" gorm:"uniqueIndex:idx_inv_twp;not null"`
+	Quantity       int64          `json:"quantity" gorm:"default:0"`   // 当前可用库存
+	LockedQuantity int64          `json:"lockedQuantity" gorm:"default:0"` // 锁定（在途）库存
+	CreatedAt      time.Time      `json:"createdAt"`
+	UpdatedAt      time.Time      `json:"updatedAt"`
+	DeletedAt      gorm.DeletedAt `json:"-" gorm:"index"`
+}
+
+// InventoryHistory 库存变动流水（每次库存变化都留痕）
+type InventoryHistory struct {
+	ID            int64     `json:"id" gorm:"primaryKey;autoIncrement"`
+	TenantID      int64     `json:"tenantId" gorm:"index;not null"`
+	WarehouseID   int64     `json:"warehouseId" gorm:"index"`
+	ProductID     int64     `json:"productId" gorm:"index"`
+	ChangeType    string    `json:"changeType"`  // 见 InvChange* 常量
+	ChangeQty     int64     `json:"changeQty"`   // 可用库存变动数量（正=增加，负=减少）
+	BeforeQty     int64     `json:"beforeQty"`   // 变动前可用库存
+	AfterQty      int64     `json:"afterQty"`    // 变动后可用库存
+	BeforeLocked  int64     `json:"beforeLocked"` // 变动前锁定库存
+	AfterLocked   int64     `json:"afterLocked"`  // 变动后锁定库存
+	RefType       string    `json:"refType"`     // 关联单据类型：order/manual/adjust/purchase
+	RefID         int64     `json:"refId"`       // 关联单据 ID（如订单 ID）
+	Remark        string    `json:"remark" gorm:"size:200"`
+	OperatorID    int64     `json:"operatorId"` // 操作人
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// CreateInventoryRequest 入库/调整请求
+type CreateInventoryRequest struct {
+	WarehouseID int64  `json:"warehouseId" binding:"required"`
+	ProductID   int64  `json:"productId" binding:"required"`
+	Quantity    int64  `json:"quantity" binding:"required"` // 变动数量（正=增加，负=减少）
+	ChangeType  string `json:"changeType"`                 // stock_in / adjust
+	Remark      string `json:"remark"`
+}
+
+// ListInventoryQuery 库存列表查询（可按仓库/商品过滤）
+type ListInventoryQuery struct {
+	ListQuery
+	WarehouseID int64 `json:"warehouseId" form:"warehouseId"`
+	ProductID   int64 `json:"productId" form:"productId"`
+}
+
+// ListHistoryQuery 库存流水查询
+type ListHistoryQuery struct {
+	ListQuery
+	WarehouseID int64 `json:"warehouseId" form:"warehouseId"`
+	ProductID   int64 `json:"productId" form:"productId"`
+}

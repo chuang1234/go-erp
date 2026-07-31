@@ -1,0 +1,33 @@
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+dist/
+data/
+# Go 模块缓存（本机 GOPATH 恰为项目根目录，缓存会落在 pkg/mod，仅忽略缓存本身）
+pkg/mod/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node
+web/node_modules/
+web/dist/
+web/.env.local
+web/.env.*.local
+web/tsconfig.tsbuildinfo
+web/*.local
+
+# Logs
+*.log

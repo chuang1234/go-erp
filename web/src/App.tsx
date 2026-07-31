@@ -1,0 +1,44 @@
+import { Routes, Route, Navigate } from 'react-router-dom'
+import MainLayout from '@/layouts/MainLayout'
+import RequireAuth from '@/components/RequireAuth'
+import Login from '@/pages/Login'
+import Dashboard from '@/pages/Dashboard'
+import UserManagement from '@/pages/UserManagement'
+import Profile from '@/pages/Profile'
+import Warehouse from '@/pages/Warehouse'
+import Product from '@/pages/Product'
+import Order from '@/pages/Order'
+import Category from '@/pages/Category'
+import Inventory from '@/pages/Inventory'
+import Customer from '@/pages/Customer'
+import Supplier from '@/pages/Supplier'
+import Purchase from '@/pages/Purchase'
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route
+        element={
+          <RequireAuth>
+            <MainLayout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route path="dashboard" element={<Dashboard />} />
+        <Route path="users" element={<UserManagement />} />
+        <Route path="profile" element={<Profile />} />
+        <Route path="warehouses" element={<Warehouse />} />
+        <Route path="categories" element={<Category />} />
+        <Route path="products" element={<Product />} />
+        <Route path="inventories" element={<Inventory />} />
+        <Route path="orders" element={<Order />} />
+        <Route path="customers" element={<Customer />} />
+        <Route path="suppliers" element={<Supplier />} />
+        <Route path="purchases" element={<Purchase />} />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      </Route>
+    </Routes>
+  )
+}

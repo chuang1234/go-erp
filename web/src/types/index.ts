@@ -1,0 +1,447 @@
+// 统一响应结构（与后端 pkg/response 对应）
+export interface ApiResponse<T = unknown> {
+  code: number
+  message: string
+  data?: T
+}
+
+// 分页响应结构（与后端 PageResult 对应）
+export interface PageResult<T> {
+  list: T[]
+  total: number
+  page: number
+  size: number
+}
+
+// 令牌对
+export interface TokenResponse {
+  accessToken: string
+  refreshToken: string
+  expiresAt: number // 毫秒时间戳
+  tokenType: string // Bearer
+}
+
+// 对外用户视图（与后端 SafeUser 对应，不含密码）
+export interface SafeUser {
+  id: number
+  tenantId: number
+  username: string
+  name: string
+  email: string
+  phone: string
+  role: string // admin | manager | staff
+  status: number // 1:启用 0:禁用
+  createdAt: string
+  updatedAt: string
+}
+
+export interface LoginResponse {
+  token: TokenResponse
+  user: SafeUser
+}
+
+export interface RegisterRequest {
+  companyName: string
+  companyCode: string
+  adminUsername: string
+  adminPassword: string
+  adminName: string
+  adminEmail: string
+  adminPhone?: string
+}
+
+export interface LoginRequest {
+  username: string
+  password: string
+}
+
+export interface CreateUserRequest {
+  username: string
+  password: string
+  name: string
+  email: string
+  phone?: string
+  role?: string
+  status?: number
+}
+
+export interface UpdateUserRequest {
+  name?: string
+  email?: string
+  phone?: string
+  role?: string
+  status?: number
+}
+
+export interface UpdateProfileRequest {
+  name?: string
+  email?: string
+  phone?: string
+}
+
+export interface ChangePasswordRequest {
+  oldPassword: string
+  newPassword: string
+}
+
+// ---------- 仓库 ----------
+export interface Warehouse {
+  id: number
+  tenantId: number
+  name: string
+  code: string
+  location: string
+  contact: string
+  salesRegions: string // 逗号分隔的销售区域，如 "华东,华南"，空=不限
+  status: number // 1:启用 0:停用
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateWarehouseRequest {
+  name: string
+  code?: string
+  location?: string
+  contact?: string
+  salesRegions?: string
+  status?: number
+}
+
+export interface UpdateWarehouseRequest {
+  name?: string
+  code?: string
+  location?: string
+  contact?: string
+  salesRegions?: string
+  status?: number
+}
+
+// ---------- 商品目录 ----------
+export interface Category {
+  id: number
+  tenantId: number
+  name: string
+  parentId: number
+  sort: number
+  status: number // 1:启用 0:停用
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateCategoryRequest {
+  name: string
+  parentId?: number
+  sort?: number
+  status?: number
+}
+
+export interface UpdateCategoryRequest {
+  name?: string
+  parentId?: number
+  sort?: number
+  status?: number
+}
+
+// ---------- 客户 ----------
+export interface Customer {
+  id: number
+  tenantId: number
+  name: string
+  code: string
+  contact: string
+  phone: string
+  email: string
+  address: string
+  region: string
+  remark: string
+  status: number // 1:正常 0:停用
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateCustomerRequest {
+  name: string
+  code?: string
+  contact?: string
+  phone?: string
+  email?: string
+  address?: string
+  region?: string
+  remark?: string
+  status?: number
+}
+
+export interface UpdateCustomerRequest {
+  name?: string
+  code?: string
+  contact?: string
+  phone?: string
+  email?: string
+  address?: string
+  region?: string
+  remark?: string
+  status?: number
+}
+
+// ---------- 商品 ----------
+export interface Product {
+  id: number
+  tenantId: number
+  sku: string
+  name: string
+  categoryId: number
+  categoryName: string // 展示用
+  unit: string
+  price: number
+  warningThreshold: number // 安全库存阈值（<=0 表示不预警）
+  totalStock: number // 全仓库总库存（聚合）
+  warehouseIds: number[] // 归属仓库（显式关联）
+  warehouseNames: string[] // 展示用仓库名
+  description: string
+  status: number // 1:在售 0:下架
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateProductRequest {
+  sku?: string
+  name: string
+  categoryId?: number
+  warehouseIds?: number[] // 归属仓库（显式关联），选填
+  unit?: string
+  price?: number
+  warningThreshold?: number // 安全库存阈值（<=0 表示不预警）
+  description?: string
+  status?: number
+}
+
+export interface UpdateProductRequest {
+  sku?: string
+  name?: string
+  categoryId?: number
+  warehouseIds?: number[] // 归属仓库（显式关联），传则整体替换
+  unit?: string
+  price?: number
+  warningThreshold?: number // 安全库存阈值（<=0 表示不预警）
+  description?: string
+  status?: number
+}
+
+// ---------- 库存 ----------
+export interface InventoryView {
+  warehouseId: number
+  warehouseName: string
+  productId: number
+  productName: string
+  sku: string
+  quantity: number // 可用库存
+  lockedQuantity: number // 锁定（预留）库存
+  updatedAt: string
+}
+
+export interface InventoryHistoryView {
+  id: number
+  warehouseId: number
+  warehouseName: string
+  productId: number
+  productName: string
+  changeType: string // stock_in | stock_out | adjust | transfer | reserve | release | return
+  changeQty: number // 可用库存变动（正=增加 负=减少）
+  beforeQty: number
+  afterQty: number
+  beforeLocked: number
+  afterLocked: number
+  refType: string // order | manual | adjust | purchase
+  refId: number
+  remark: string
+  operatorId: number
+  createdAt: string
+}
+
+export interface CreateInventoryRequest {
+  warehouseId: number
+  productId: number
+  quantity: number // 变动数量（正=增加 负=减少）
+  changeType?: string // stock_in | adjust
+  remark?: string
+}
+
+// ---------- 订单 ----------
+export interface OrderItem {
+  id: number
+  tenantId: number
+  orderId: number
+  productId: number
+  productName: string
+  quantity: number
+  unitPrice: number
+  amount: number
+  createdAt: string
+}
+
+export interface Order {
+  id: number
+  tenantId: number
+  orderNo: string
+  warehouseId: number
+  region: string
+  customerId: number
+  customerName: string
+  customerPhone: string
+  status: string
+  totalAmount: number
+  remark: string
+  createdBy: number
+  createdAt: string
+  updatedAt: string
+  items: OrderItem[]
+}
+
+export interface OrderItemInput {
+  productId: number
+  quantity: number
+}
+
+export interface CreateOrderRequest {
+  warehouseId: number
+  region: string
+  customerId: number
+  remark?: string
+  items: OrderItemInput[]
+}
+
+export interface UpdateOrderStatusRequest {
+  status: string
+}
+
+// 销售区域选项（与后端 model.SalesRegionsAll 保持一致）
+export const SALES_REGIONS = ['华北', '东北', '华东', '华中', '华南', '西南', '西北']
+
+// 库存变动类型文案
+export const INV_CHANGE_LABEL: Record<string, { text: string; color: string }> = {
+  stock_in: { text: '入库', color: 'green' },
+  stock_out: { text: '出库', color: 'red' },
+  adjust: { text: '调整', color: 'blue' },
+  transfer: { text: '调拨', color: 'purple' },
+  reserve: { text: '预留', color: 'orange' },
+  release: { text: '释放', color: 'cyan' },
+  return: { text: '退货回补', color: 'magenta' },
+}
+
+// 通用分页查询参数
+export interface ListQuery {
+  page?: number
+  size?: number
+  order?: string
+}
+
+// ---------- 供应商 ----------
+export interface Supplier {
+  id: number
+  tenantId: number
+  name: string
+  code: string
+  contact: string
+  phone: string
+  email: string
+  address: string
+  remark: string
+  status: number // 1:正常 0:停用
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateSupplierRequest {
+  name: string
+  code?: string
+  contact?: string
+  phone?: string
+  email?: string
+  address?: string
+  remark?: string
+  status?: number
+}
+
+export interface UpdateSupplierRequest {
+  name?: string
+  code?: string
+  contact?: string
+  phone?: string
+  email?: string
+  address?: string
+  remark?: string
+  status?: number
+}
+
+// ---------- 采购单 ----------
+export interface PurchaseOrderItem {
+  id: number
+  tenantId: number
+  purchaseOrderId: number
+  productId: number
+  productName: string
+  quantity: number
+  unitPrice: number
+  amount: number
+  createdAt: string
+}
+
+export interface PurchaseOrder {
+  id: number
+  tenantId: number
+  orderNo: string
+  supplierId: number
+  supplierName: string // 建单时供应商名快照
+  warehouseId: number
+  status: string // pending | completed | cancelled
+  totalAmount: number
+  remark: string
+  createdBy: number
+  createdAt: string
+  updatedAt: string
+  items: PurchaseOrderItem[]
+}
+
+export interface PurchaseOrderItemInput {
+  productId: number
+  quantity: number
+  unitPrice: number
+}
+
+export interface CreatePurchaseOrderRequest {
+  supplierId: number
+  warehouseId: number
+  remark?: string
+  items: PurchaseOrderItemInput[]
+}
+
+export interface UpdatePurchaseStatusRequest {
+  status: string
+}
+
+// ---------- 仪表盘 ----------
+export interface LowStockItem {
+  productId: number
+  name: string
+  sku: string
+  availableStock: number // 可用库存（不含锁定）
+  warningThreshold: number // 安全库存阈值（0 表示未设置）
+  level: string // "out" 缺货 | "low" 低于安全库存
+}
+
+export interface DashboardStats {
+  productTotal: number
+  productOnSale: number
+  customerTotal: number
+  supplierTotal: number
+  warehouseTotal: number
+  orderTotal: number
+  orderProcessing: number // 进行中订单（待确认/已确认/已发货）
+  orderThisMonth: number
+  salesThisMonth: number // 本月销售额
+  purchaseTotal: number // 采购总额（已入库）
+  purchaseThisMonth: number // 本月采购额（已入库）
+  lowStockCount: number
+  lowStockItems: LowStockItem[]
+  monthLabel: string // 形如 "2026年07月"
+}

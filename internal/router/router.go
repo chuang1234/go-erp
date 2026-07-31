@@ -1,0 +1,233 @@
+package router
+
+import (
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"whalecloud/go-webapp/internal/config"
+	"whalecloud/go-webapp/internal/handler"
+	"whalecloud/go-webapp/internal/middleware"
+	"whalecloud/go-webapp/internal/model"
+	"whalecloud/go-webapp/internal/repository"
+	"whalecloud/go-webapp/internal/service"
+	"whalecloud/go-webapp/pkg/logger"
+)
+
+// Router 路由管理器
+type Router struct {
+	engine *gin.Engine
+}
+
+// NewRouter 创建路由（依赖注入在此完成）。
+// cfg 提供 JWT 密钥与令牌有效期；db 为 GORM 连接实例（本项目使用真实数据库）。
+func NewRouter(cfg *config.Config, db *gorm.DB) *Router {
+	gin.SetMode(cfg.Server.Mode)
+	engine := gin.New()
+
+	// --- 中间件 ---
+	engine.Use(middleware.Recovery())
+	engine.Use(middleware.CORS())
+	engine.Use(logger.GinLogger())
+
+	// --- 依赖注入：仓储（全部基于 GORM） ---
+	userRepo := repository.NewUserRepositoryDB(db)
+	tenantRepo := repository.NewTenantRepositoryDB(db)
+	refreshRepo := repository.NewRefreshTokenRepositoryDB(db)
+	warehouseRepo := repository.NewWarehouseRepositoryDB(db)
+	productRepo := repository.NewProductRepositoryDB(db)
+	orderRepo := repository.NewOrderRepositoryDB(db)
+	categoryRepo := repository.NewCategoryRepositoryDB(db)
+	inventoryRepo := repository.NewInventoryRepositoryDB(db)
+	customerRepo := repository.NewCustomerRepositoryDB(db)
+	supplierRepo := repository.NewSupplierRepositoryDB(db)
+	purchaseRepo := repository.NewPurchaseRepositoryDB(db)
+	pwRepo := repository.NewProductWarehouseRepositoryDB(db)
+
+	// --- 依赖注入：服务 ---
+	authSvc := service.NewAuthService(userRepo, tenantRepo, refreshRepo,
+		cfg.JWT.Secret, cfg.JWT.AccessExp, cfg.JWT.RefreshExp)
+	userSvc := service.NewUserService(userRepo)
+	warehouseSvc := service.NewWarehouseService(warehouseRepo)
+	categorySvc := service.NewCategoryService(categoryRepo)
+	inventorySvc := service.NewInventoryService(inventoryRepo, warehouseRepo, productRepo)
+	customerSvc := service.NewCustomerService(customerRepo)
+	supplierSvc := service.NewSupplierService(supplierRepo)
+	purchaseSvc := service.NewPurchaseService(purchaseRepo, supplierRepo, warehouseRepo, productRepo, inventoryRepo)
+	productSvc := service.NewProductService(productRepo, categoryRepo, inventoryRepo, pwRepo, warehouseRepo)
+	orderSvc := service.NewOrderService(orderRepo, productRepo, warehouseRepo, inventoryRepo, customerRepo, db)
+	statSvc := service.NewStatisticsService(db, inventoryRepo)
+
+	// --- 依赖注入：处理器 ---
+	authHandler := handler.NewAuthHandler(authSvc)
+	userHandler := handler.NewUserHandler(userSvc)
+	warehouseHandler := handler.NewWarehouseHandler(warehouseSvc)
+	categoryHandler := handler.NewCategoryHandler(categorySvc)
+	inventoryHandler := handler.NewInventoryHandler(inventorySvc)
+	productHandler := handler.NewProductHandler(productSvc)
+	orderHandler := handler.NewOrderHandler(orderSvc)
+	customerHandler := handler.NewCustomerHandler(customerSvc)
+	supplierHandler := handler.NewSupplierHandler(supplierSvc)
+	purchaseHandler := handler.NewPurchaseHandler(purchaseSvc)
+	statHandler := handler.NewStatisticsHandler(statSvc)
+
+	// --- 注册路由 ---
+	registerRoutes(engine, cfg.JWT.Secret,
+		authHandler, userHandler, warehouseHandler, categoryHandler, inventoryHandler, productHandler, orderHandler, customerHandler, supplierHandler, purchaseHandler, statHandler)
+
+	return &Router{engine: engine}
+}
+
+// registerRoutes 注册所有 API 路由
+func registerRoutes(
+	r *gin.Engine,
+	secret string,
+	authHandler *handler.AuthHandler,
+	userHandler *handler.UserHandler,
+	warehouseHandler *handler.WarehouseHandler,
+	categoryHandler *handler.CategoryHandler,
+	inventoryHandler *handler.InventoryHandler,
+	productHandler *handler.ProductHandler,
+	orderHandler *handler.OrderHandler,
+	customerHandler *handler.CustomerHandler,
+	supplierHandler *handler.SupplierHandler,
+	purchaseHandler *handler.PurchaseHandler,
+	statHandler *handler.StatisticsHandler,
+) {
+	// 健康检查
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(200, gin.H{"status": "ok"})
+	})
+
+	v1 := r.Group("/api/v1")
+
+	// ---------- 公开认证接口（无需登录） ----------
+	auth := v1.Group("/auth")
+	{
+		auth.POST("/register", authHandler.Register) // 一步注册租户 + 管理员
+		auth.POST("/login", authHandler.Login)
+		auth.POST("/refresh", authHandler.Refresh)
+	}
+
+	// ---------- 受保护接口（需登录，统一挂鉴权中间件） ----------
+	protected := v1.Group("")
+	protected.Use(middleware.AuthMiddleware(secret))
+	{
+		// 个人信息与令牌维护（任意登录用户）
+		pa := protected.Group("/auth")
+		{
+			pa.POST("/logout", authHandler.Logout)
+			pa.GET("/me", authHandler.Me)
+			pa.PUT("/profile", authHandler.Profile)
+			pa.PUT("/password", authHandler.ChangePassword)
+		}
+
+		// 用户管理：仅租户管理员
+		users := protected.Group("/users")
+		users.Use(middleware.RequireRole(model.RoleAdmin))
+		{
+			users.POST("", userHandler.Create)
+			users.GET("", userHandler.List)
+			users.GET("/:id", userHandler.GetByID)
+			users.PUT("/:id", userHandler.Update)
+			users.DELETE("/:id", userHandler.Delete)
+		}
+
+		// 仓库：管理员 / 经理
+		warehouses := protected.Group("/warehouses")
+		warehouses.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			warehouses.POST("", warehouseHandler.Create)
+			warehouses.GET("", warehouseHandler.List)
+			warehouses.GET("/:id", warehouseHandler.GetByID)
+			warehouses.PUT("/:id", warehouseHandler.Update)
+			warehouses.DELETE("/:id", warehouseHandler.Delete)
+		}
+
+		// 商品目录：管理员 / 经理
+		categories := protected.Group("/categories")
+		categories.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			categories.POST("", categoryHandler.Create)
+			categories.GET("", categoryHandler.List)
+			categories.GET("/:id", categoryHandler.GetByID)
+			categories.PUT("/:id", categoryHandler.Update)
+			categories.DELETE("/:id", categoryHandler.Delete)
+		}
+
+		// 库存与库存流水：管理员 / 经理
+		inventories := protected.Group("/inventories")
+		inventories.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			inventories.POST("/stock-in", inventoryHandler.StockIn) // 入库 / 调整
+			inventories.GET("", inventoryHandler.List)             // 库存列表
+			inventories.GET("/history", inventoryHandler.History)  // 库存流水
+		}
+
+		// 商品：管理员 / 经理
+		products := protected.Group("/products")
+		products.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			products.POST("", productHandler.Create)
+			products.GET("", productHandler.List)
+			products.GET("/:id", productHandler.GetByID)
+			products.PUT("/:id", productHandler.Update)
+			products.DELETE("/:id", productHandler.Delete)
+		}
+
+		// 订单：管理员 / 经理 / 员工（员工可下单）
+		orders := protected.Group("/orders")
+		orders.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager, model.RoleStaff))
+		{
+			orders.POST("", orderHandler.Create)
+			orders.GET("", orderHandler.List)
+			orders.GET("/:id", orderHandler.GetByID)
+			orders.PUT("/:id/status", orderHandler.UpdateStatus)
+			orders.DELETE("/:id", orderHandler.Delete)
+		}
+
+		// 客户：管理员 / 经理
+		customers := protected.Group("/customers")
+		customers.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			customers.POST("", customerHandler.Create)
+			customers.GET("", customerHandler.List)
+			customers.GET("/:id", customerHandler.GetByID)
+			customers.PUT("/:id", customerHandler.Update)
+			customers.DELETE("/:id", customerHandler.Delete)
+		}
+
+		// 供应商：管理员 / 经理
+		suppliers := protected.Group("/suppliers")
+		suppliers.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			suppliers.POST("", supplierHandler.Create)
+			suppliers.GET("", supplierHandler.List)
+			suppliers.GET("/:id", supplierHandler.GetByID)
+			suppliers.PUT("/:id", supplierHandler.Update)
+			suppliers.DELETE("/:id", supplierHandler.Delete)
+		}
+
+		// 采购单：管理员 / 经理（确认入库、取消等）
+		purchases := protected.Group("/purchase-orders")
+		purchases.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			purchases.POST("", purchaseHandler.Create)
+			purchases.GET("", purchaseHandler.List)
+			purchases.GET("/:id", purchaseHandler.GetByID)
+			purchases.POST("/:id/confirm", purchaseHandler.Confirm) // 确认入库（增库存 + 写采购流水）
+			purchases.PUT("/:id/status", purchaseHandler.UpdateStatus)
+			purchases.DELETE("/:id", purchaseHandler.Delete)
+		}
+
+		// 仪表盘统计：任意登录用户可见（老板/经理/员工都能看经营概览）
+		dashboard := protected.Group("/dashboard")
+		{
+			dashboard.GET("", statHandler.Dashboard)
+		}
+	}
+}
+
+// Engine 返回 Gin 引擎
+func (r *Router) Engine() *gin.Engine {
+	return r.engine
+}
