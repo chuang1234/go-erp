@@ -1,29 +1,15 @@
 import { useEffect, useState, useCallback } from 'react'
-import {
-  Table,
-  Button,
-  Space,
-  Modal,
-  Form,
-  Input,
-  Select,
-  message,
-  Popconfirm,
-  Tag,
-  Card,
-} from 'antd'
+import { Table, Button, Space, Modal, Form, Input, Select, message, Popconfirm, Tag, Card } from 'antd'
 import { PlusOutlined, ReloadOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
-import {
-  getSupplierList,
-  createSupplier,
-  updateSupplier,
-  deleteSupplier,
-} from '@/api'
+import { getSupplierList, createSupplier, updateSupplier, deleteSupplier } from '@/api'
 import type { Supplier, CreateSupplierRequest, UpdateSupplierRequest, ListQuery } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './Supplier.less'
 
 export default function Supplier() {
+  const { t } = useTranslation()
   const [data, setData] = useState<Supplier[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -79,11 +65,11 @@ export default function Supplier() {
       if (editing) {
         const body: UpdateSupplierRequest = { ...v }
         await updateSupplier(editing.id, body)
-        message.success('更新成功')
+        message.success(t('common.updated'))
       } else {
         const body: CreateSupplierRequest = { ...v }
         await createSupplier(body)
-        message.success('创建成功')
+        message.success(t('common.created'))
       }
       setModalOpen(false)
       loadData()
@@ -97,7 +83,7 @@ export default function Supplier() {
   const handleDelete = async (id: number) => {
     try {
       await deleteSupplier(id)
-      message.success('删除成功')
+      message.success(t('common.deleted'))
       loadData()
     } catch {
       // 拦截器已处理
@@ -105,37 +91,37 @@ export default function Supplier() {
   }
 
   const columns: ColumnsType<Supplier> = [
-    { title: 'ID', dataIndex: 'id', width: 70 },
-    { title: '供应商名称', dataIndex: 'name', width: 160 },
-    { title: '供应商编码', dataIndex: 'code', width: 120, render: (v: string) => v || '-' },
-    { title: '联系人', dataIndex: 'contact', width: 100, render: (v: string) => v || '-' },
-    { title: '电话', dataIndex: 'phone', width: 130, render: (v: string) => v || '-' },
-    { title: '邮箱', dataIndex: 'email', width: 160, render: (v: string) => v || '-' },
-    { title: '地址', dataIndex: 'address', width: 200, render: (v: string) => v || '-' },
+    { title: t('common.id'), dataIndex: 'id', width: 70 },
+    { title: t('supplier.name'), dataIndex: 'name', width: 160 },
+    { title: t('supplier.code'), dataIndex: 'code', width: 120, render: (v: string) => v || '-' },
+    { title: t('common.contact'), dataIndex: 'contact', width: 100, render: (v: string) => v || '-' },
+    { title: t('common.phone'), dataIndex: 'phone', width: 130, render: (v: string) => v || '-' },
+    { title: t('common.email'), dataIndex: 'email', width: 160, render: (v: string) => v || '-' },
+    { title: t('common.address'), dataIndex: 'address', width: 200, render: (v: string) => v || '-' },
     {
-      title: '状态',
+      title: t('common.status'),
       dataIndex: 'status',
       width: 90,
-      render: (s: number) => (s === 1 ? <Tag color="green">正常</Tag> : <Tag color="red">停用</Tag>),
+      render: (s: number) => (s === 1 ? <Tag color="green">{t('common.normal')}</Tag> : <Tag color="red">{t('common.disabled')}</Tag>),
     },
     {
-      title: '创建时间',
+      title: t('common.createdAt'),
       dataIndex: 'createdAt',
       width: 170,
-      render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 140,
       render: (_, r) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>
-            编辑
+            {t('common.edit')}
           </Button>
-          <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
+          <Popconfirm title={t('common.confirmDelete')} onConfirm={() => handleDelete(r.id)}>
             <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-              删除
+              {t('common.delete')}
             </Button>
           </Popconfirm>
         </Space>
@@ -144,15 +130,15 @@ export default function Supplier() {
   ]
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>供应商管理</h2>
+    <div className="supplier-page">
+      <div className="page-header">
+        <h2 className="page-title">{t('menu.suppliers')}</h2>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={loadData}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}>
-            新建供应商
+            {t('supplier.add')}
           </Button>
         </Space>
       </div>
@@ -167,14 +153,14 @@ export default function Supplier() {
             pageSize: query.size,
             total,
             showSizeChanger: true,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>
 
       <Modal
-        title={editing ? '编辑供应商' : '新建供应商'}
+        title={editing ? t('supplier.edit') : t('supplier.add')}
         open={modalOpen}
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
@@ -182,40 +168,40 @@ export default function Supplier() {
         width={560}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Space size="large" style={{ display: 'flex' }}>
-            <Form.Item name="name" label="供应商名称" rules={[{ required: true, message: '请输入供应商名称' }]} style={{ flex: 1 }}>
-              <Input placeholder="请输入供应商名称" />
+        <Form form={form} layout="vertical" className="modal-form">
+          <div className="form-row">
+            <Form.Item name="name" label={t('supplier.name')} rules={[{ required: true, message: t('supplier.nameRequired') }]}>
+              <Input placeholder={t('supplier.nameRequired')} />
             </Form.Item>
-            <Form.Item name="code" label="供应商编码" style={{ flex: 1 }}>
-              <Input placeholder="选填" />
+            <Form.Item name="code" label={t('supplier.code')}>
+              <Input placeholder={t('common.optional')} />
             </Form.Item>
-          </Space>
-          <Space size="large" style={{ display: 'flex' }}>
-            <Form.Item name="contact" label="联系人" style={{ flex: 1 }}>
-              <Input placeholder="选填" />
+          </div>
+          <div className="form-row">
+            <Form.Item name="contact" label={t('common.contact')}>
+              <Input placeholder={t('common.optional')} />
             </Form.Item>
-            <Form.Item name="phone" label="联系电话" style={{ flex: 1 }}>
-              <Input placeholder="选填" />
+            <Form.Item name="phone" label={t('customer.contactPhone')}>
+              <Input placeholder={t('common.optional')} />
             </Form.Item>
-          </Space>
-          <Form.Item name="email" label="邮箱">
-            <Input placeholder="选填" />
+          </div>
+          <Form.Item name="email" label={t('common.email')}>
+            <Input placeholder={t('common.optional')} />
           </Form.Item>
-          <Form.Item name="address" label="地址">
-            <Input placeholder="选填" />
+          <Form.Item name="address" label={t('common.address')}>
+            <Input placeholder={t('common.optional')} />
           </Form.Item>
-          <Space size="large" style={{ display: 'flex' }}>
-            <Form.Item name="status" label="状态" style={{ flex: 1 }} rules={[{ required: true }]}>
+          <div className="form-row">
+            <Form.Item name="status" label={t('common.status')} rules={[{ required: true }]}>
               <Select
                 options={[
-                  { value: 1, label: '正常' },
-                  { value: 0, label: '停用' },
+                  { value: 1, label: t('common.normal') },
+                  { value: 0, label: t('common.disabled') },
                 ]}
               />
             </Form.Item>
-          </Space>
-          <Form.Item name="remark" label="备注">
+          </div>
+          <Form.Item name="remark" label={t('common.remark')}>
             <Input.TextArea rows={2} />
           </Form.Item>
         </Form>

@@ -1,30 +1,16 @@
 import { useEffect, useState, useCallback } from 'react'
-import {
-  Table,
-  Button,
-  Space,
-  Modal,
-  Form,
-  Input,
-  Select,
-  message,
-  Popconfirm,
-  Tag,
-  Card,
-} from 'antd'
+import { Table, Button, Space, Modal, Form, Input, Select, message, Popconfirm, Tag, Card } from 'antd'
 import { PlusOutlined, ReloadOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
-import {
-  getCustomerList,
-  createCustomer,
-  updateCustomer,
-  deleteCustomer,
-} from '@/api'
+import { getCustomerList, createCustomer, updateCustomer, deleteCustomer } from '@/api'
 import type { Customer, CreateCustomerRequest, UpdateCustomerRequest, ListQuery } from '@/types'
 import { SALES_REGIONS } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './Customer.less'
 
 export default function Customer() {
+  const { t } = useTranslation()
   const [data, setData] = useState<Customer[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -81,11 +67,11 @@ export default function Customer() {
       if (editing) {
         const body: UpdateCustomerRequest = { ...v }
         await updateCustomer(editing.id, body)
-        message.success('更新成功')
+        message.success(t('common.updated'))
       } else {
         const body: CreateCustomerRequest = { ...v }
         await createCustomer(body)
-        message.success('创建成功')
+        message.success(t('common.created'))
       }
       setModalOpen(false)
       loadData()
@@ -99,7 +85,7 @@ export default function Customer() {
   const handleDelete = async (id: number) => {
     try {
       await deleteCustomer(id)
-      message.success('删除成功')
+      message.success(t('common.deleted'))
       loadData()
     } catch {
       // 拦截器已处理
@@ -107,42 +93,42 @@ export default function Customer() {
   }
 
   const columns: ColumnsType<Customer> = [
-    { title: 'ID', dataIndex: 'id', width: 70 },
-    { title: '客户名称', dataIndex: 'name', width: 160 },
-    { title: '客户编码', dataIndex: 'code', width: 120, render: (v: string) => v || '-' },
-    { title: '联系人', dataIndex: 'contact', width: 100, render: (v: string) => v || '-' },
-    { title: '电话', dataIndex: 'phone', width: 130, render: (v: string) => v || '-' },
-    { title: '邮箱', dataIndex: 'email', width: 160, render: (v: string) => v || '-' },
+    { title: t('common.id'), dataIndex: 'id', width: 70 },
+    { title: t('customer.name'), dataIndex: 'name', width: 160 },
+    { title: t('customer.code'), dataIndex: 'code', width: 120, render: (v: string) => v || '-' },
+    { title: t('common.contact'), dataIndex: 'contact', width: 100, render: (v: string) => v || '-' },
+    { title: t('common.phone'), dataIndex: 'phone', width: 130, render: (v: string) => v || '-' },
+    { title: t('common.email'), dataIndex: 'email', width: 160, render: (v: string) => v || '-' },
     {
-      title: '销售区域',
+      title: t('common.salesRegion'),
       dataIndex: 'region',
       width: 100,
-      render: (v: string) => (v ? <Tag color="blue">{v}</Tag> : <Tag>不限</Tag>),
+      render: (v: string) => (v ? <Tag color="blue">{v}</Tag> : <Tag>{t('common.unlimited')}</Tag>),
     },
     {
-      title: '状态',
+      title: t('common.status'),
       dataIndex: 'status',
       width: 90,
-      render: (s: number) => (s === 1 ? <Tag color="green">正常</Tag> : <Tag color="red">停用</Tag>),
+      render: (s: number) => (s === 1 ? <Tag color="green">{t('common.normal')}</Tag> : <Tag color="red">{t('common.disabled')}</Tag>),
     },
     {
-      title: '创建时间',
+      title: t('common.createdAt'),
       dataIndex: 'createdAt',
       width: 170,
-      render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 140,
       render: (_, r) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>
-            编辑
+            {t('common.edit')}
           </Button>
-          <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
+          <Popconfirm title={t('common.confirmDelete')} onConfirm={() => handleDelete(r.id)}>
             <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-              删除
+              {t('common.delete')}
             </Button>
           </Popconfirm>
         </Space>
@@ -151,15 +137,15 @@ export default function Customer() {
   ]
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>客户管理</h2>
+    <div className="customer-page">
+      <div className="page-header">
+        <h2 className="page-title">{t('menu.customers')}</h2>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={loadData}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}>
-            新建客户
+            {t('customer.add')}
           </Button>
         </Space>
       </div>
@@ -174,14 +160,14 @@ export default function Customer() {
             pageSize: query.size,
             total,
             showSizeChanger: true,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>
 
       <Modal
-        title={editing ? '编辑客户' : '新建客户'}
+        title={editing ? t('customer.edit') : t('customer.add')}
         open={modalOpen}
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
@@ -189,47 +175,47 @@ export default function Customer() {
         width={560}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Space size="large" style={{ display: 'flex' }}>
-            <Form.Item name="name" label="客户名称" rules={[{ required: true, message: '请输入客户名称' }]} style={{ flex: 1 }}>
-              <Input placeholder="请输入客户名称" />
+        <Form form={form} layout="vertical" className="modal-form">
+          <div className="form-row">
+            <Form.Item name="name" label={t('customer.name')} rules={[{ required: true, message: t('customer.nameRequired') }]}>
+              <Input placeholder={t('customer.nameRequired')} />
             </Form.Item>
-            <Form.Item name="code" label="客户编码" style={{ flex: 1 }}>
-              <Input placeholder="选填" />
+            <Form.Item name="code" label={t('customer.code')}>
+              <Input placeholder={t('common.optional')} />
             </Form.Item>
-          </Space>
-          <Space size="large" style={{ display: 'flex' }}>
-            <Form.Item name="contact" label="联系人" style={{ flex: 1 }}>
-              <Input placeholder="选填" />
+          </div>
+          <div className="form-row">
+            <Form.Item name="contact" label={t('common.contact')}>
+              <Input placeholder={t('common.optional')} />
             </Form.Item>
-            <Form.Item name="phone" label="联系电话" style={{ flex: 1 }}>
-              <Input placeholder="选填" />
+            <Form.Item name="phone" label={t('customer.contactPhone')}>
+              <Input placeholder={t('common.optional')} />
             </Form.Item>
-          </Space>
-          <Form.Item name="email" label="邮箱">
-            <Input placeholder="选填" />
+          </div>
+          <Form.Item name="email" label={t('common.email')}>
+            <Input placeholder={t('common.optional')} />
           </Form.Item>
-          <Form.Item name="address" label="地址">
-            <Input placeholder="选填" />
+          <Form.Item name="address" label={t('common.address')}>
+            <Input placeholder={t('common.optional')} />
           </Form.Item>
-          <Space size="large" style={{ display: 'flex' }}>
-            <Form.Item name="region" label="所属销售区域" style={{ flex: 1 }}>
+          <div className="form-row">
+            <Form.Item name="region" label={t('customer.salesRegion')}>
               <Select
                 allowClear
-                placeholder="选填（可与仓库区域匹配）"
+                placeholder={t('customer.regionPlaceholder')}
                 options={SALES_REGIONS.map((r) => ({ value: r, label: r }))}
               />
             </Form.Item>
-            <Form.Item name="status" label="状态" style={{ flex: 1 }} rules={[{ required: true }]}>
+            <Form.Item name="status" label={t('common.status')} rules={[{ required: true }]}>
               <Select
                 options={[
-                  { value: 1, label: '正常' },
-                  { value: 0, label: '停用' },
+                  { value: 1, label: t('common.normal') },
+                  { value: 0, label: t('common.disabled') },
                 ]}
               />
             </Form.Item>
-          </Space>
-          <Form.Item name="remark" label="备注">
+          </div>
+          <Form.Item name="remark" label={t('common.remark')}>
             <Input.TextArea rows={2} />
           </Form.Item>
         </Form>

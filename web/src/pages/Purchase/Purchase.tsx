@@ -28,24 +28,25 @@ import {
   getWarehouseList,
   getSupplierList,
 } from '@/api'
-import type {
-  PurchaseOrder,
-  Product,
-  Warehouse,
-  Supplier,
-  CreatePurchaseOrderRequest,
-  PurchaseOrderItemInput,
-  ListQuery,
-} from '@/types'
+import type { PurchaseOrder, Product, Warehouse, Supplier, CreatePurchaseOrderRequest, PurchaseOrderItemInput, ListQuery } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './Purchase.less'
 
-const STATUS_LABEL: Record<string, { text: string; color: string }> = {
-  pending: { text: '待入库', color: 'orange' },
-  completed: { text: '已入库', color: 'green' },
-  cancelled: { text: '已取消', color: 'red' },
+const STATUS_LABEL: Record<string, string> = {
+  pending: 'purchase.statusPending',
+  completed: 'purchase.statusCompleted',
+  cancelled: 'purchase.statusCancelled',
+}
+
+const STATUS_COLOR: Record<string, string> = {
+  pending: 'orange',
+  completed: 'green',
+  cancelled: 'red',
 }
 
 export default function Purchase() {
+  const { t } = useTranslation()
   const [data, setData] = useState<PurchaseOrder[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -122,7 +123,7 @@ export default function Purchase() {
         items,
       }
       await createPurchase(data2)
-      message.success('采购单创建成功')
+      message.success(t('purchase.created'))
       setModalOpen(false)
       loadData()
     } catch (e: unknown) {
@@ -145,7 +146,7 @@ export default function Purchase() {
   const handleConfirm = async (po: PurchaseOrder) => {
     try {
       await confirmPurchase(po.id)
-      message.success('入库成功，库存已更新')
+      message.success(t('purchase.inboundSuccess'))
       loadData()
       if (detail && detail.id === po.id) {
         const res = await getPurchaseById(po.id)
@@ -159,7 +160,7 @@ export default function Purchase() {
   const handleDelete = async (id: number) => {
     try {
       await deletePurchase(id)
-      message.success('删除成功')
+      message.success(t('common.deleted'))
       loadData()
     } catch {
       // 拦截器已处理
@@ -167,52 +168,47 @@ export default function Purchase() {
   }
 
   const columns: ColumnsType<PurchaseOrder> = [
-    { title: '采购单号', dataIndex: 'orderNo', width: 180 },
-    { title: '供应商', dataIndex: 'supplierName', width: 140 },
+    { title: t('purchase.orderNo'), dataIndex: 'orderNo', width: 180 },
+    { title: t('purchase.supplier'), dataIndex: 'supplierName', width: 140 },
     {
-      title: '收货仓库',
+      title: t('purchase.receiveWarehouse'),
       dataIndex: 'warehouseId',
       width: 120,
       render: (id: number) => warehouses.find((w) => w.id === id)?.name || `-${id}-`,
     },
     {
-      title: '状态',
+      title: t('common.status'),
       dataIndex: 'status',
       width: 100,
       render: (s: string) => {
         const l = STATUS_LABEL[s]
-        return <Tag color={l?.color}>{l?.text || s}</Tag>
+        return <Tag color={l ? STATUS_COLOR[s] : undefined}>{l ? t(l) : s}</Tag>
       },
     },
-    { title: '金额', dataIndex: 'totalAmount', width: 110, render: (v: number) => `¥${v.toFixed(2)}` },
+    { title: t('common.amount'), dataIndex: 'totalAmount', width: 110, render: (v: number) => `¥${v.toFixed(2)}` },
     {
-      title: '创建时间',
+      title: t('common.createdAt'),
       dataIndex: 'createdAt',
       width: 170,
-      render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 200,
       render: (_, r) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => openDetail(r.id)}>
-            详情
+            {t('common.detail')}
           </Button>
           {r.status === 'pending' && (
-            <Button
-              type="link"
-              size="small"
-              icon={<CheckCircleOutlined />}
-              onClick={() => handleConfirm(r)}
-            >
-              确认入库
+            <Button type="link" size="small" icon={<CheckCircleOutlined />} onClick={() => handleConfirm(r)}>
+              {t('purchase.confirmInbound')}
             </Button>
           )}
-          <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
+          <Popconfirm title={t('common.confirmDelete')} onConfirm={() => handleDelete(r.id)}>
             <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-              删除
+              {t('common.delete')}
             </Button>
           </Popconfirm>
         </Space>
@@ -221,15 +217,15 @@ export default function Purchase() {
   ]
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>采购入库</h2>
+    <div className="purchase-page">
+      <div className="page-header">
+        <h2 className="page-title">{t('menu.purchases')}</h2>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={loadData}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-            新建采购单
+            {t('purchase.add')}
           </Button>
         </Space>
       </div>
@@ -244,14 +240,14 @@ export default function Purchase() {
             pageSize: query.size,
             total,
             showSizeChanger: true,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>
 
       <Modal
-        title="新建采购单"
+        title={t('purchase.add')}
         open={modalOpen}
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
@@ -259,44 +255,44 @@ export default function Purchase() {
         width={680}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Space size="large" style={{ display: 'flex' }}>
-            <Form.Item name="supplierId" label="供应商" rules={[{ required: true, message: '请选择供应商' }]} style={{ flex: 1 }}>
+        <Form form={form} layout="vertical" className="modal-form">
+          <div className="form-row">
+            <Form.Item name="supplierId" label={t('purchase.supplier')} rules={[{ required: true, message: t('purchase.supplierRequired') }]}>
               <Select
                 showSearch
                 optionFilterProp="label"
-                placeholder="选择供应商"
+                placeholder={t('purchase.supplierPlaceholder')}
                 options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
               />
             </Form.Item>
-            <Form.Item name="warehouseId" label="收货仓库" rules={[{ required: true, message: '请选择仓库' }]} style={{ flex: 1 }}>
+            <Form.Item name="warehouseId" label={t('purchase.receiveWarehouse')} rules={[{ required: true, message: t('common.pleaseSelectWarehouse') }]}>
               <Select
                 showSearch
                 optionFilterProp="label"
-                placeholder="选择收货仓库"
-                options={warehouses.map((w) => ({ value: w.id, label: `${w.name}（${w.salesRegions || '不限区域'}）` }))}
+                placeholder={t('purchase.receiveWarehousePlaceholder')}
+                options={warehouses.map((w) => ({ value: w.id, label: `${w.name}（${w.salesRegions || t('common.noRegion')}）` }))}
               />
             </Form.Item>
-          </Space>
-          <Form.Item name="remark" label="备注">
+          </div>
+          <Form.Item name="remark" label={t('common.remark')}>
             <Input.TextArea rows={2} />
           </Form.Item>
-          <Divider orientation="left" style={{ marginTop: 0 }}>
-            采购明细
+          <Divider orientation="left" className="purchase-divider">
+            {t('purchase.items')}
           </Divider>
           <Form.List name="items">
             {(fields, { add, remove }) => (
               <>
                 {fields.map(({ key, name, ...rest }) => (
-                  <Space key={key} align="baseline" style={{ display: 'flex', marginBottom: 8 }}>
+                  <Space key={key} align="baseline" className="purchase-item-row">
                     <Form.Item
                       {...rest}
                       name={[name, 'productId']}
-                      rules={[{ required: true, message: '选择商品' }]}
-                      style={{ width: 240 }}
+                      rules={[{ required: true, message: t('order.selectProduct') }]}
+                      className="purchase-item-product"
                     >
                       <Select
-                        placeholder="选择商品"
+                        placeholder={t('order.selectProduct')}
                         showSearch
                         optionFilterProp="label"
                         options={products.map((p) => ({
@@ -308,26 +304,26 @@ export default function Purchase() {
                     <Form.Item
                       {...rest}
                       name={[name, 'quantity']}
-                      rules={[{ required: true, message: '数量' }]}
-                      style={{ width: 110 }}
+                      rules={[{ required: true, message: t('common.pleaseEnterQuantity') }]}
+                      className="purchase-item-qty"
                     >
-                      <InputNumber min={1} precision={0} placeholder="数量" style={{ width: '100%' }} />
+                      <InputNumber min={1} precision={0} placeholder={t('common.quantity')} className="full-width" />
                     </Form.Item>
                     <Form.Item
                       {...rest}
                       name={[name, 'unitPrice']}
-                      rules={[{ required: true, message: '采购单价' }]}
-                      style={{ width: 130 }}
+                      rules={[{ required: true, message: t('purchase.unitPriceRequired') }]}
+                      className="purchase-item-price"
                     >
-                      <InputNumber min={0} precision={2} placeholder="采购单价" style={{ width: '100%' }} />
+                      <InputNumber min={0} precision={2} placeholder={t('purchase.unitPrice')} className="full-width" />
                     </Form.Item>
                     <Button type="link" danger onClick={() => remove(name)}>
-                      删除
+                      {t('common.delete')}
                     </Button>
                   </Space>
                 ))}
                 <Button type="dashed" onClick={() => add({ quantity: 1, unitPrice: 0 })} block icon={<PlusOutlined />}>
-                  添加明细
+                  {t('purchase.addItem')}
                 </Button>
               </>
             )}
@@ -335,34 +331,34 @@ export default function Purchase() {
         </Form>
       </Modal>
 
-      <Drawer title="采购单详情" width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
+      <Drawer title={t('purchase.detail')} width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
         {detail && (
           <>
             <Descriptions column={1} bordered size="small">
-              <Descriptions.Item label="采购单号">{detail.orderNo}</Descriptions.Item>
-              <Descriptions.Item label="供应商">{detail.supplierName || '-'}</Descriptions.Item>
-              <Descriptions.Item label="收货仓库">
+              <Descriptions.Item label={t('purchase.orderNo')}>{detail.orderNo}</Descriptions.Item>
+              <Descriptions.Item label={t('purchase.supplier')}>{detail.supplierName || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('purchase.receiveWarehouse')}>
                 {warehouses.find((w) => w.id === detail.warehouseId)?.name || `-${detail.warehouseId}-`}
               </Descriptions.Item>
-              <Descriptions.Item label="状态">
-                {STATUS_LABEL[detail.status]?.text || detail.status}
+              <Descriptions.Item label={t('common.status')}>
+                {STATUS_LABEL[detail.status] ? t(STATUS_LABEL[detail.status]) : detail.status}
               </Descriptions.Item>
-              <Descriptions.Item label="总金额">¥{detail.totalAmount.toFixed(2)}</Descriptions.Item>
-              <Descriptions.Item label="备注">{detail.remark || '-'}</Descriptions.Item>
-              <Descriptions.Item label="创建时间">
+              <Descriptions.Item label={t('order.totalAmount')}>¥{detail.totalAmount.toFixed(2)}</Descriptions.Item>
+              <Descriptions.Item label={t('common.remark')}>{detail.remark || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('common.createdAt')}>
                 {dayjs(detail.createdAt).format('YYYY-MM-DD HH:mm:ss')}
               </Descriptions.Item>
             </Descriptions>
-            <h4 style={{ marginTop: 16 }}>明细</h4>
+            <h4 className="purchase-detail-items-title">{t('purchase.items')}</h4>
             <Table
               rowKey="id"
               size="small"
               pagination={false}
               columns={[
-                { title: '商品', dataIndex: 'productName' },
-                { title: '单价', dataIndex: 'unitPrice', render: (v: number) => `¥${v.toFixed(2)}` },
-                { title: '数量', dataIndex: 'quantity' },
-                { title: '小计', dataIndex: 'amount', render: (v: number) => `¥${v.toFixed(2)}` },
+                { title: t('common.product'), dataIndex: 'productName' },
+                { title: t('purchase.unitPrice'), dataIndex: 'unitPrice', render: (v: number) => `¥${v.toFixed(2)}` },
+                { title: t('common.quantity'), dataIndex: 'quantity' },
+                { title: t('order.subtotal'), dataIndex: 'amount', render: (v: number) => `¥${v.toFixed(2)}` },
               ]}
               dataSource={detail.items || []}
             />

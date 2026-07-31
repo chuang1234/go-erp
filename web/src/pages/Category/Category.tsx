@@ -4,9 +4,12 @@ import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant
 import type { ColumnsType } from 'antd/es/table'
 import { getCategoryList, createCategory, updateCategory, deleteCategory } from '@/api'
 import type { Category, CreateCategoryRequest, UpdateCategoryRequest, ListQuery } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './Category.less'
 
 export default function Category() {
+  const { t } = useTranslation()
   const [data, setData] = useState<Category[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -63,7 +66,7 @@ export default function Category() {
           status: v.status,
         }
         await updateCategory(editing.id, data2)
-        message.success('更新成功')
+        message.success(t('common.updated'))
       } else {
         const data2: CreateCategoryRequest = {
           name: v.name,
@@ -72,7 +75,7 @@ export default function Category() {
           status: v.status,
         }
         await createCategory(data2)
-        message.success('创建成功')
+        message.success(t('common.created'))
       }
       setModalOpen(false)
       loadData()
@@ -86,7 +89,7 @@ export default function Category() {
   const handleDelete = async (id: number) => {
     try {
       await deleteCategory(id)
-      message.success('删除成功')
+      message.success(t('common.deleted'))
       loadData()
     } catch {
       // 拦截器已处理
@@ -94,33 +97,33 @@ export default function Category() {
   }
 
   const columns: ColumnsType<Category> = [
-    { title: 'ID', dataIndex: 'id', width: 80 },
-    { title: '目录名称', dataIndex: 'name', width: 180 },
-    { title: '排序', dataIndex: 'sort', width: 80 },
+    { title: t('common.id'), dataIndex: 'id', width: 80 },
+    { title: t('category.name'), dataIndex: 'name', width: 180 },
+    { title: t('category.sort'), dataIndex: 'sort', width: 80 },
     {
-      title: '状态',
+      title: t('common.status'),
       dataIndex: 'status',
       width: 90,
-      render: (s: number) => (s === 1 ? <Tag color="green">启用</Tag> : <Tag color="red">停用</Tag>),
+      render: (s: number) => (s === 1 ? <Tag color="green">{t('common.enabled')}</Tag> : <Tag color="red">{t('common.disabled')}</Tag>),
     },
     {
-      title: '创建时间',
+      title: t('common.createdAt'),
       dataIndex: 'createdAt',
       width: 170,
-      render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 130,
       render: (_, r) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>
-            编辑
+            {t('common.edit')}
           </Button>
-          <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
+          <Popconfirm title={t('common.confirmDelete')} onConfirm={() => handleDelete(r.id)}>
             <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-              删除
+              {t('common.delete')}
             </Button>
           </Popconfirm>
         </Space>
@@ -129,15 +132,15 @@ export default function Category() {
   ]
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>商品目录</h2>
+    <div className="category-page">
+      <div className="page-header">
+        <h2 className="page-title">{t('menu.categories')}</h2>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={loadData}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}>
-            新增目录
+            {t('category.add')}
           </Button>
         </Space>
       </div>
@@ -152,33 +155,33 @@ export default function Category() {
             pageSize: query.size,
             total,
             showSizeChanger: true,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>
       <Modal
-        title={editing ? '编辑目录' : '新增目录'}
+        title={editing ? t('category.edit') : t('category.add')}
         open={modalOpen}
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
         confirmLoading={submitting}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item name="name" label="目录名称" rules={[{ required: true, message: '请输入名称' }]}>
-            <Input placeholder="如：数码配件" />
+        <Form form={form} layout="vertical" className="modal-form">
+          <Form.Item name="name" label={t('category.name')} rules={[{ required: true, message: t('common.pleaseEnterName') }]}>
+            <Input placeholder={t('category.namePlaceholder')} />
           </Form.Item>
-          <Form.Item name="parentId" label="父目录 ID" tooltip="0 表示一级目录">
-            <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+          <Form.Item name="parentId" label={t('category.parentId')} tooltip={t('category.parentIdTooltip')}>
+            <InputNumber min={0} precision={0} className="full-width" />
           </Form.Item>
-          <Form.Item name="sort" label="排序">
-            <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+          <Form.Item name="sort" label={t('category.sort')}>
+            <InputNumber min={0} precision={0} className="full-width" />
           </Form.Item>
-          <Form.Item name="status" label="状态">
+          <Form.Item name="status" label={t('common.status')}>
             <Select>
-              <Select.Option value={1}>启用</Select.Option>
-              <Select.Option value={0}>停用</Select.Option>
+              <Select.Option value={1}>{t('common.enabled')}</Select.Option>
+              <Select.Option value={0}>{t('common.disabled')}</Select.Option>
             </Select>
           </Form.Item>
         </Form>

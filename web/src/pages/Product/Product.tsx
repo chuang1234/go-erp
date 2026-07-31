@@ -1,26 +1,15 @@
 import { useEffect, useState, useCallback } from 'react'
-import {
-  Table,
-  Button,
-  Space,
-  Modal,
-  Form,
-  Input,
-  InputNumber,
-  Select,
-  message,
-  Popconfirm,
-  Tag,
-  Card,
-  Typography,
-} from 'antd'
+import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, message, Popconfirm, Tag, Card, Typography } from 'antd'
 import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { getProductList, createProduct, updateProduct, deleteProduct, getCategoryList, getWarehouseList } from '@/api'
 import type { Product, Category, Warehouse, CreateProductRequest, UpdateProductRequest, ListQuery } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './Product.less'
 
 export default function Product() {
+  const { t } = useTranslation()
   const [data, setData] = useState<Product[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -110,11 +99,11 @@ export default function Product() {
       if (editing) {
         const data2: UpdateProductRequest = { ...base }
         await updateProduct(editing.id, data2)
-        message.success('更新成功')
+        message.success(t('common.updated'))
       } else {
         const data2: CreateProductRequest = { ...base }
         await createProduct(data2)
-        message.success('创建成功')
+        message.success(t('common.created'))
       }
       setModalOpen(false)
       loadData()
@@ -128,7 +117,7 @@ export default function Product() {
   const handleDelete = async (id: number) => {
     try {
       await deleteProduct(id)
-      message.success('删除成功')
+      message.success(t('common.deleted'))
       loadData()
     } catch {
       // 拦截器已处理
@@ -136,34 +125,34 @@ export default function Product() {
   }
 
   const columns: ColumnsType<Product> = [
-    { title: 'ID', dataIndex: 'id', width: 70 },
-    { title: 'SKU', dataIndex: 'sku', width: 120 },
-    { title: '名称', dataIndex: 'name', width: 160 },
-    { title: '目录', dataIndex: 'categoryName', width: 110 },
-    { title: '单位', dataIndex: 'unit', width: 70 },
-    { title: '单价', dataIndex: 'price', width: 100, render: (v: number) => `¥${v.toFixed(2)}` },
+    { title: t('common.id'), dataIndex: 'id', width: 70 },
+    { title: t('product.sku'), dataIndex: 'sku', width: 120 },
+    { title: t('common.name'), dataIndex: 'name', width: 160 },
+    { title: t('product.category'), dataIndex: 'categoryName', width: 110 },
+    { title: t('product.unit'), dataIndex: 'unit', width: 70 },
+    { title: t('product.price'), dataIndex: 'price', width: 100, render: (v: number) => `¥${v.toFixed(2)}` },
     {
-      title: '安全库存',
+      title: t('product.safetyStock'),
       dataIndex: 'warningThreshold',
       width: 110,
       render: (v: number, r: Product) => {
-        if (!v || v <= 0) return <Typography.Text type="secondary">未设置</Typography.Text>
+        if (!v || v <= 0) return <Typography.Text type="secondary">{t('common.notSet')}</Typography.Text>
         const low = r.totalStock < v
         return (
           <span>
             {v}
             {low && (
               <Tag color="red" style={{ marginLeft: 4 }}>
-                预警
+                {t('product.alert')}
               </Tag>
             )}
           </span>
         )
       },
     },
-    { title: '总库存', dataIndex: 'totalStock', width: 90 },
+    { title: t('product.totalStock'), dataIndex: 'totalStock', width: 90 },
     {
-      title: '归属仓库',
+      title: t('product.warehouses'),
       dataIndex: 'warehouseNames',
       width: 180,
       render: (names: string[]) =>
@@ -176,33 +165,33 @@ export default function Product() {
             ))}
           </span>
         ) : (
-          <span style={{ color: '#999' }}>—</span>
+          <span className="text-muted">—</span>
         ),
     },
     {
-      title: '状态',
+      title: t('common.status'),
       dataIndex: 'status',
       width: 90,
-      render: (s: number) => (s === 1 ? <Tag color="green">在售</Tag> : <Tag color="red">下架</Tag>),
+      render: (s: number) => (s === 1 ? <Tag color="green">{t('common.onSale')}</Tag> : <Tag color="red">{t('common.offShelf')}</Tag>),
     },
     {
-      title: '创建时间',
+      title: t('common.createdAt'),
       dataIndex: 'createdAt',
       width: 170,
-      render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 130,
       render: (_, r) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>
-            编辑
+            {t('common.edit')}
           </Button>
-          <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
+          <Popconfirm title={t('common.confirmDelete')} onConfirm={() => handleDelete(r.id)}>
             <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-              删除
+              {t('common.delete')}
             </Button>
           </Popconfirm>
         </Space>
@@ -211,15 +200,15 @@ export default function Product() {
   ]
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>商品管理</h2>
+    <div className="product-page">
+      <div className="page-header">
+        <h2 className="page-title">{t('menu.products')}</h2>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={loadData}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}>
-            新增商品
+            {t('product.add')}
           </Button>
         </Space>
       </div>
@@ -234,65 +223,61 @@ export default function Product() {
             pageSize: query.size,
             total,
             showSizeChanger: true,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>
       <Modal
-        title={editing ? '编辑商品' : '新增商品'}
+        title={editing ? t('product.edit') : t('product.add')}
         open={modalOpen}
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
         confirmLoading={submitting}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item name="name" label="商品名称" rules={[{ required: true, message: '请输入名称' }]}>
-            <Input placeholder="如：无线鼠标" />
+        <Form form={form} layout="vertical" className="modal-form">
+          <Form.Item name="name" label={t('product.name')} rules={[{ required: true, message: t('common.pleaseEnterName') }]}>
+            <Input placeholder={t('product.namePlaceholder')} />
           </Form.Item>
-          <Form.Item name="sku" label="SKU">
-            <Input placeholder="选填" />
+          <Form.Item name="sku" label={t('product.sku')}>
+            <Input placeholder={t('common.optional')} />
           </Form.Item>
-          <Form.Item name="categoryId" label="商品目录">
+          <Form.Item name="categoryId" label={t('product.categoryLabel')}>
             <Select
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="选择目录（选填）"
+              placeholder={t('product.categoryPlaceholder')}
               options={categories.map((c) => ({ value: c.id, label: c.name }))}
             />
           </Form.Item>
-          <Form.Item name="warehouseIds" label="归属仓库">
+          <Form.Item name="warehouseIds" label={t('product.warehouses')}>
             <Select
               mode="multiple"
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="选择商品归属的仓库（建商品时即建立关联）"
+              placeholder={t('product.warehousesPlaceholder')}
               options={warehouses.map((w) => ({ value: w.id, label: w.name }))}
             />
           </Form.Item>
-          <Form.Item name="unit" label="单位">
-            <Input placeholder="个/箱/kg" />
+          <Form.Item name="unit" label={t('product.unit')}>
+            <Input placeholder={t('product.unitPlaceholder')} />
           </Form.Item>
-          <Form.Item name="price" label="单价">
-            <InputNumber min={0} precision={2} style={{ width: '100%' }} />
+          <Form.Item name="price" label={t('product.price')}>
+            <InputNumber min={0} precision={2} className="full-width" />
           </Form.Item>
-          <Form.Item
-            name="warningThreshold"
-            label="安全库存阈值"
-            tooltip="可用库存低于此值时在仪表盘触发库存预警；设 0 表示不预警"
-          >
-            <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+          <Form.Item name="warningThreshold" label={t('product.safetyThreshold')} tooltip={t('product.safetyThresholdTooltip')}>
+            <InputNumber min={0} precision={0} className="full-width" />
           </Form.Item>
-          <Form.Item name="description" label="描述">
+          <Form.Item name="description" label={t('product.description')}>
             <Input.TextArea rows={2} />
           </Form.Item>
-          <Form.Item name="status" label="状态">
+          <Form.Item name="status" label={t('common.status')}>
             <Select>
-              <Select.Option value={1}>在售</Select.Option>
-              <Select.Option value={0}>下架</Select.Option>
+              <Select.Option value={1}>{t('common.onSale')}</Select.Option>
+              <Select.Option value={0}>{t('common.offShelf')}</Select.Option>
             </Select>
           </Form.Item>
         </Form>

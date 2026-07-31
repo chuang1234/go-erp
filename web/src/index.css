@@ -15,3 +15,12 @@ body {
   width: 100%;
   min-height: 100vh;
 }
+
+/* 跨页面通用、与布局参数无关的实用类（其余页面级样式见各页 .less） */
+.full-width {
+  width: 100%;
+}
+
+.text-muted {
+  color: #999;
+}

@@ -2,11 +2,14 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card, Tabs, Form, Input, Button, message, Typography } from 'antd'
 import { useAuth } from '@/store/AuthContext'
+import { useTranslation } from '@/i18n'
+import './Login.less'
 
 const { Title, Text } = Typography
 
 export default function Login() {
   const { login, register } = useAuth()
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [loginForm] = Form.useForm()
   const [regForm] = Form.useForm()
@@ -17,7 +20,7 @@ export default function Login() {
     setLoginLoading(true)
     try {
       await login(values.username, values.password)
-      message.success('登录成功')
+      message.success(t('common.loginSuccess'))
       navigate('/dashboard')
     } catch (e: unknown) {
       if (e instanceof Error) message.error(e.message)
@@ -38,7 +41,7 @@ export default function Login() {
     setRegLoading(true)
     try {
       await register(values)
-      message.success('注册成功')
+      message.success(t('common.registerSuccess'))
       navigate('/dashboard')
     } catch (e: unknown) {
       if (e instanceof Error) message.error(e.message)
@@ -48,102 +51,94 @@ export default function Login() {
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#f0f2f5',
-      }}
-    >
-      <Card style={{ width: 420, boxShadow: '0 2px 12px rgba(0,0,0,0.1)' }}>
-        <Title level={3} style={{ textAlign: 'center', marginBottom: 4 }}>
-          企业 ERP 系统
+    <div className="login-page">
+      <Card className="login-card">
+        <Title level={3} className="login-title">
+          {t('app.title')}
         </Title>
-        <Text type="secondary" style={{ display: 'block', textAlign: 'center', marginBottom: 24 }}>
-          多租户企业管理平台
+        <Text type="secondary" className="login-subtitle">
+          {t('app.subtitle')}
         </Text>
         <Tabs
           centered
           items={[
             {
               key: 'login',
-              label: '登录',
+              label: t('login.signIn'),
               children: (
                 <Form form={loginForm} layout="vertical" onFinish={onLogin}>
                   <Form.Item
                     name="username"
-                    label="用户名"
-                    rules={[{ required: true, message: '请输入用户名' }]}
+                    label={t('common.username')}
+                    rules={[{ required: true, message: t('common.pleaseEnterUsername') }]}
                   >
-                    <Input placeholder="登录用户名" autoComplete="username" />
+                    <Input placeholder={t('login.usernamePlaceholder')} autoComplete="username" />
                   </Form.Item>
                   <Form.Item
                     name="password"
-                    label="密码"
-                    rules={[{ required: true, message: '请输入密码' }]}
+                    label={t('common.password')}
+                    rules={[{ required: true, message: t('common.pleaseEnterPassword') }]}
                   >
-                    <Input.Password placeholder="密码" autoComplete="current-password" />
+                    <Input.Password placeholder={t('common.password')} autoComplete="current-password" />
                   </Form.Item>
                   <Button type="primary" htmlType="submit" block loading={loginLoading}>
-                    登录
+                    {t('login.signIn')}
                   </Button>
                 </Form>
               ),
             },
             {
               key: 'register',
-              label: '注册租户',
+              label: t('login.register'),
               children: (
                 <Form form={regForm} layout="vertical" onFinish={onRegister}>
                   <Form.Item
                     name="companyName"
-                    label="公司名称"
-                    rules={[{ required: true, message: '请输入公司名称' }]}
+                    label={t('login.companyName')}
+                    rules={[{ required: true, message: t('login.companyNameRequired') }]}
                   >
-                    <Input placeholder="如：杭州鲸云科技" />
+                    <Input placeholder={t('login.companyNamePlaceholder')} />
                   </Form.Item>
                   <Form.Item
                     name="companyCode"
-                    label="租户编码"
-                    rules={[{ required: true, message: '请输入租户编码（全局唯一）' }]}
+                    label={t('login.tenantCode')}
+                    rules={[{ required: true, message: t('login.tenantCodeRequired') }]}
                   >
-                    <Input placeholder="如：JYTECH" />
+                    <Input placeholder={t('login.tenantCodePlaceholder')} />
                   </Form.Item>
                   <Form.Item
                     name="adminUsername"
-                    label="管理员用户名"
-                    rules={[{ required: true, message: '请输入管理员用户名' }]}
+                    label={t('login.adminUsername')}
+                    rules={[{ required: true, message: t('login.adminUsernameRequired') }]}
                   >
-                    <Input placeholder="登录用户名" />
+                    <Input placeholder={t('login.usernamePlaceholder')} />
                   </Form.Item>
                   <Form.Item
                     name="adminPassword"
-                    label="管理员密码"
-                    rules={[{ required: true, min: 6, message: '密码至少 6 位' }]}
+                    label={t('login.adminPassword')}
+                    rules={[{ required: true, min: 6, message: t('common.passwordAtLeast6') }]}
                   >
-                    <Input.Password placeholder="至少 6 位" />
+                    <Input.Password placeholder={t('common.passwordMin6')} />
                   </Form.Item>
                   <Form.Item
                     name="adminName"
-                    label="管理员姓名"
-                    rules={[{ required: true, message: '请输入姓名' }]}
+                    label={t('login.adminName')}
+                    rules={[{ required: true, message: t('login.adminNameRequired') }]}
                   >
-                    <Input placeholder="如：张三" />
+                    <Input placeholder={t('login.adminNamePlaceholder')} />
                   </Form.Item>
                   <Form.Item
                     name="adminEmail"
-                    label="邮箱"
-                    rules={[{ required: true, type: 'email', message: '请输入有效邮箱' }]}
+                    label={t('common.email')}
+                    rules={[{ required: true, type: 'email', message: t('login.emailRequired') }]}
                   >
                     <Input placeholder="admin@example.com" />
                   </Form.Item>
-                  <Form.Item name="adminPhone" label="手机号">
-                    <Input placeholder="选填" />
+                  <Form.Item name="adminPhone" label={t('common.phone')}>
+                    <Input placeholder={t('common.optional')} />
                   </Form.Item>
                   <Button type="primary" htmlType="submit" block loading={regLoading}>
-                    注册并进入
+                    {t('login.registerSubmit')}
                   </Button>
                 </Form>
               ),

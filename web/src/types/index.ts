@@ -317,15 +317,15 @@ export interface UpdateOrderStatusRequest {
 // 销售区域选项（与后端 model.SalesRegionsAll 保持一致）
 export const SALES_REGIONS = ['华北', '东北', '华东', '华中', '华南', '西南', '西北']
 
-// 库存变动类型文案
+// 库存变动类型：text 为 i18n key（由 t() 翻译），color 为 antd Tag 颜色
 export const INV_CHANGE_LABEL: Record<string, { text: string; color: string }> = {
-  stock_in: { text: '入库', color: 'green' },
-  stock_out: { text: '出库', color: 'red' },
-  adjust: { text: '调整', color: 'blue' },
-  transfer: { text: '调拨', color: 'purple' },
-  reserve: { text: '预留', color: 'orange' },
-  release: { text: '释放', color: 'cyan' },
-  return: { text: '退货回补', color: 'magenta' },
+  stock_in: { text: 'inventory.stockIn', color: 'green' },
+  stock_out: { text: 'inventory.stockOut', color: 'red' },
+  adjust: { text: 'inventory.adjust', color: 'blue' },
+  transfer: { text: 'inventory.transfer', color: 'purple' },
+  reserve: { text: 'inventory.reserve', color: 'orange' },
+  release: { text: 'inventory.release', color: 'cyan' },
+  return: { text: 'inventory.returnRestock', color: 'magenta' },
 }
 
 // 通用分页查询参数

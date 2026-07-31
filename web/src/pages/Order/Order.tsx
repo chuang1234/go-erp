@@ -30,37 +30,50 @@ import {
 } from '@/api'
 import type { Order, Product, Warehouse, Customer, CreateOrderRequest, OrderItemInput, ListQuery } from '@/types'
 import { SALES_REGIONS } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './Order.less'
 
-const STATUS_LABEL: Record<string, { text: string; color: string }> = {
-  pending: { text: '待确认', color: 'orange' },
-  paid: { text: '已确认', color: 'blue' },
-  shipped: { text: '已发货', color: 'cyan' },
-  completed: { text: '已完成', color: 'green' },
-  cancelled: { text: '已取消', color: 'red' },
-  returned: { text: '已退货', color: 'magenta' },
+const STATUS_LABEL: Record<string, string> = {
+  pending: 'order.statusPending',
+  paid: 'order.statusPaid',
+  shipped: 'order.statusShipped',
+  completed: 'order.statusCompleted',
+  cancelled: 'order.statusCancelled',
+  returned: 'order.statusReturned',
+}
+
+// 状态对应的标签颜色（与中文文案一一对应，避免重复书写）
+const STATUS_COLOR: Record<string, string> = {
+  pending: 'orange',
+  paid: 'blue',
+  shipped: 'cyan',
+  completed: 'green',
+  cancelled: 'red',
+  returned: 'magenta',
 }
 
 // 状态机：每个状态允许触发的下一步动作（与后端 CanTransitionOrder 保持一致）
 const NEXT_ACTIONS: Record<string, { to: string; label: string; danger?: boolean }[]> = {
   pending: [
-    { to: 'paid', label: '确认' },
-    { to: 'cancelled', label: '取消', danger: true },
+    { to: 'paid', label: 'order.actionConfirm' },
+    { to: 'cancelled', label: 'order.actionCancel', danger: true },
   ],
   paid: [
-    { to: 'shipped', label: '发货' },
-    { to: 'cancelled', label: '取消', danger: true },
+    { to: 'shipped', label: 'order.actionShip' },
+    { to: 'cancelled', label: 'order.actionCancel', danger: true },
   ],
   shipped: [
-    { to: 'completed', label: '完成' },
-    { to: 'returned', label: '退货', danger: true },
+    { to: 'completed', label: 'order.actionComplete' },
+    { to: 'returned', label: 'order.actionReturn', danger: true },
   ],
-  completed: [{ to: 'returned', label: '退货', danger: true }],
+  completed: [{ to: 'returned', label: 'order.actionReturn', danger: true }],
   returned: [],
   cancelled: [],
 }
 
 export default function Order() {
+  const { t } = useTranslation()
   const [data, setData] = useState<Order[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -135,7 +148,7 @@ export default function Order() {
         items,
       }
       await createOrder(data2)
-      message.success('订单创建成功')
+      message.success(t('order.created'))
       setModalOpen(false)
       loadData()
     } catch (e: unknown) {
@@ -158,7 +171,7 @@ export default function Order() {
   const changeStatus = async (order: Order, status: string) => {
     try {
       await updateOrderStatus(order.id, { status })
-      message.success('状态已更新')
+      message.success(t('order.statusUpdated'))
       loadData()
       if (detail && detail.id === order.id) {
         setDetail({ ...detail, status })
@@ -171,7 +184,7 @@ export default function Order() {
   const handleDelete = async (id: number) => {
     try {
       await deleteOrder(id)
-      message.success('删除成功')
+      message.success(t('common.deleted'))
       loadData()
     } catch {
       // 拦截器已处理
@@ -179,38 +192,38 @@ export default function Order() {
   }
 
   const columns: ColumnsType<Order> = [
-    { title: '订单号', dataIndex: 'orderNo', width: 180 },
-    { title: '客户', dataIndex: 'customerName', width: 120 },
+    { title: t('order.orderNo'), dataIndex: 'orderNo', width: 180 },
+    { title: t('order.customer'), dataIndex: 'customerName', width: 120 },
     {
-      title: '仓库',
+      title: t('common.warehouse'),
       dataIndex: 'warehouseId',
       width: 120,
       render: (id: number) => warehouses.find((w) => w.id === id)?.name || `-${id}-`,
     },
     {
-      title: '销售区域',
+      title: t('common.salesRegion'),
       dataIndex: 'region',
       width: 90,
       render: (v: string) => (v ? <Tag color="blue">{v}</Tag> : '-'),
     },
     {
-      title: '状态',
+      title: t('common.status'),
       dataIndex: 'status',
       width: 100,
       render: (s: string) => {
         const l = STATUS_LABEL[s]
-        return <Tag color={l?.color}>{l?.text || s}</Tag>
+        return <Tag color={l ? STATUS_COLOR[s] : undefined}>{l ? t(l) : s}</Tag>
       },
     },
-    { title: '金额', dataIndex: 'totalAmount', width: 110, render: (v: number) => `¥${v.toFixed(2)}` },
+    { title: t('common.amount'), dataIndex: 'totalAmount', width: 110, render: (v: number) => `¥${v.toFixed(2)}` },
     {
-      title: '创建时间',
+      title: t('common.createdAt'),
       dataIndex: 'createdAt',
       width: 170,
-      render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 260,
       render: (_, r) => {
@@ -218,24 +231,28 @@ export default function Order() {
         return (
           <Space size="small" wrap>
             <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => openDetail(r.id)}>
-              详情
+              {t('common.detail')}
             </Button>
             {actions.map((a) =>
               a.danger ? (
-                <Popconfirm key={a.to} title={`确认${a.label}该订单？`} onConfirm={() => changeStatus(r, a.to)}>
+                <Popconfirm
+                  key={a.to}
+                  title={t('order.confirmAction', { action: t(a.label) })}
+                  onConfirm={() => changeStatus(r, a.to)}
+                >
                   <Button type="link" size="small" danger>
-                    {a.label}
+                    {t(a.label)}
                   </Button>
                 </Popconfirm>
               ) : (
                 <Button key={a.to} type="link" size="small" onClick={() => changeStatus(r, a.to)}>
-                  {a.label}
+                  {t(a.label)}
                 </Button>
               ),
             )}
-            <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
+            <Popconfirm title={t('common.confirmDelete')} onConfirm={() => handleDelete(r.id)}>
               <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-                删除
+                {t('common.delete')}
               </Button>
             </Popconfirm>
           </Space>
@@ -245,15 +262,15 @@ export default function Order() {
   ]
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>订单管理</h2>
+    <div className="order-page">
+      <div className="page-header">
+        <h2 className="page-title">{t('menu.orders')}</h2>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={loadData}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-            新建订单
+            {t('order.add')}
           </Button>
         </Space>
       </div>
@@ -268,14 +285,14 @@ export default function Order() {
             pageSize: query.size,
             total,
             showSizeChanger: true,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>
 
       <Modal
-        title="新建订单"
+        title={t('order.add')}
         open={modalOpen}
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
@@ -283,50 +300,50 @@ export default function Order() {
         width={640}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Space size="large" style={{ display: 'flex' }}>
-            <Form.Item name="warehouseId" label="发货仓库" rules={[{ required: true, message: '请选择仓库' }]} style={{ flex: 1 }}>
+        <Form form={form} layout="vertical" className="modal-form">
+          <div className="form-row">
+            <Form.Item name="warehouseId" label={t('order.shipWarehouse')} rules={[{ required: true, message: t('common.pleaseSelectWarehouse') }]}>
               <Select
                 showSearch
                 optionFilterProp="label"
-                placeholder="选择发货仓库"
-                options={warehouses.map((w) => ({ value: w.id, label: `${w.name}（${w.salesRegions || '不限区域'}）` }))}
+                placeholder={t('order.shipWarehousePlaceholder')}
+                options={warehouses.map((w) => ({ value: w.id, label: `${w.name}（${w.salesRegions || t('common.noRegion')}）` }))}
               />
             </Form.Item>
-            <Form.Item name="region" label="销售区域" rules={[{ required: true, message: '请选择销售区域' }]} style={{ flex: 1 }}>
-              <Select placeholder="选择销售区域" options={SALES_REGIONS.map((r) => ({ value: r, label: r }))} />
+            <Form.Item name="region" label={t('common.salesRegion')} rules={[{ required: true, message: t('common.pleaseSelectRegion') }]}>
+              <Select placeholder={t('common.pleaseSelectRegion')} options={SALES_REGIONS.map((r) => ({ value: r, label: r }))} />
             </Form.Item>
-          </Space>
-          <Form.Item name="customerId" label="客户" rules={[{ required: true, message: '请选择客户' }]}>
+          </div>
+          <Form.Item name="customerId" label={t('order.customer')} rules={[{ required: true, message: t('order.customerRequired') }]}>
             <Select
               showSearch
               optionFilterProp="label"
-              placeholder="选择关联客户"
+              placeholder={t('order.customerPlaceholder')}
               options={customers.map((cu) => ({
                 value: cu.id,
                 label: cu.region ? `${cu.name}（${cu.region}）` : cu.name,
               }))}
             />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
+          <Form.Item name="remark" label={t('common.remark')}>
             <Input.TextArea rows={2} />
           </Form.Item>
-          <Divider orientation="left" style={{ marginTop: 0 }}>
-            订单明细
+          <Divider orientation="left" className="order-divider">
+            {t('order.items')}
           </Divider>
           <Form.List name="items">
             {(fields, { add, remove }) => (
               <>
                 {fields.map(({ key, name, ...rest }) => (
-                  <Space key={key} align="baseline" style={{ display: 'flex', marginBottom: 8 }}>
+                  <Space key={key} align="baseline" className="order-item-row">
                     <Form.Item
                       {...rest}
                       name={[name, 'productId']}
-                      rules={[{ required: true, message: '选择商品' }]}
-                      style={{ width: 280 }}
+                      rules={[{ required: true, message: t('order.selectProduct') }]}
+                      className="order-item-product"
                     >
                       <Select
-                        placeholder="选择商品"
+                        placeholder={t('order.selectProduct')}
                         showSearch
                         optionFilterProp="label"
                         options={products.map((p) => ({
@@ -338,18 +355,18 @@ export default function Order() {
                     <Form.Item
                       {...rest}
                       name={[name, 'quantity']}
-                      rules={[{ required: true, message: '数量' }]}
-                      style={{ width: 120 }}
+                      rules={[{ required: true, message: t('common.pleaseEnterQuantity') }]}
+                      className="order-item-qty"
                     >
-                      <InputNumber min={1} precision={0} placeholder="数量" style={{ width: '100%' }} />
+                      <InputNumber min={1} precision={0} placeholder={t('common.quantity')} className="full-width" />
                     </Form.Item>
                     <Button type="link" danger onClick={() => remove(name)}>
-                      删除
+                      {t('common.delete')}
                     </Button>
                   </Space>
                 ))}
                 <Button type="dashed" onClick={() => add({ quantity: 1 })} block icon={<PlusOutlined />}>
-                  添加明细
+                  {t('order.addItem')}
                 </Button>
               </>
             )}
@@ -357,36 +374,36 @@ export default function Order() {
         </Form>
       </Modal>
 
-      <Drawer title="订单详情" width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
+      <Drawer title={t('order.detail')} width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
         {detail && (
           <>
             <Descriptions column={1} bordered size="small">
-              <Descriptions.Item label="订单号">{detail.orderNo}</Descriptions.Item>
-              <Descriptions.Item label="发货仓库">
+              <Descriptions.Item label={t('order.orderNo')}>{detail.orderNo}</Descriptions.Item>
+              <Descriptions.Item label={t('order.shipWarehouse')}>
                 {warehouses.find((w) => w.id === detail.warehouseId)?.name || `-${detail.warehouseId}-`}
               </Descriptions.Item>
-              <Descriptions.Item label="销售区域">{detail.region || '-'}</Descriptions.Item>
-              <Descriptions.Item label="客户">{detail.customerName || '-'}</Descriptions.Item>
-              <Descriptions.Item label="电话">{detail.customerPhone || '-'}</Descriptions.Item>
-              <Descriptions.Item label="状态">
-                {STATUS_LABEL[detail.status]?.text || detail.status}
+              <Descriptions.Item label={t('common.salesRegion')}>{detail.region || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('order.customer')}>{detail.customerName || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('common.phone')}>{detail.customerPhone || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('common.status')}>
+                {STATUS_LABEL[detail.status] ? t(STATUS_LABEL[detail.status]) : detail.status}
               </Descriptions.Item>
-              <Descriptions.Item label="总金额">¥{detail.totalAmount.toFixed(2)}</Descriptions.Item>
-              <Descriptions.Item label="备注">{detail.remark || '-'}</Descriptions.Item>
-              <Descriptions.Item label="创建时间">
+              <Descriptions.Item label={t('order.totalAmount')}>¥{detail.totalAmount.toFixed(2)}</Descriptions.Item>
+              <Descriptions.Item label={t('common.remark')}>{detail.remark || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('common.createdAt')}>
                 {dayjs(detail.createdAt).format('YYYY-MM-DD HH:mm:ss')}
               </Descriptions.Item>
             </Descriptions>
-            <h4 style={{ marginTop: 16 }}>明细</h4>
+            <h4 className="order-detail-items-title">{t('order.items')}</h4>
             <Table
               rowKey="id"
               size="small"
               pagination={false}
               columns={[
-                { title: '商品', dataIndex: 'productName' },
-                { title: '单价', dataIndex: 'unitPrice', render: (v: number) => `¥${v.toFixed(2)}` },
-                { title: '数量', dataIndex: 'quantity' },
-                { title: '小计', dataIndex: 'amount', render: (v: number) => `¥${v.toFixed(2)}` },
+                { title: t('common.product'), dataIndex: 'productName' },
+                { title: t('order.unitPrice'), dataIndex: 'unitPrice', render: (v: number) => `¥${v.toFixed(2)}` },
+                { title: t('common.quantity'), dataIndex: 'quantity' },
+                { title: t('order.subtotal'), dataIndex: 'amount', render: (v: number) => `¥${v.toFixed(2)}` },
               ]}
               dataSource={detail.items || []}
             />

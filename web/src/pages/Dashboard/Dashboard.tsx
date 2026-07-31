@@ -1,17 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  Card,
-  Col,
-  Row,
-  Statistic,
-  Typography,
-  Table,
-  Tag,
-  Spin,
-  Progress,
-  Empty,
-} from 'antd'
+import { Card, Col, Row, Statistic, Typography, Table, Tag, Spin, Progress, Empty } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
   AppstoreOutlined,
@@ -24,21 +13,20 @@ import {
   WarningOutlined,
 } from '@ant-design/icons'
 import { useAuth } from '@/store/AuthContext'
+import { useTranslation } from '@/i18n'
 import { getDashboard } from '@/api'
 import type { DashboardStats, LowStockItem } from '@/types'
+import './Dashboard.less'
 
 const { Title, Text } = Typography
 
-const ROLE_LABEL: Record<string, string> = {
-  admin: '管理员',
-  manager: '经理',
-  staff: '员工',
-}
+const ROLE_LABEL: Record<string, string> = { admin: 'role.admin', manager: 'role.manager', staff: 'role.staff' }
 
 const money = (v: number) => '¥' + v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export default function Dashboard() {
   const { user } = useAuth()
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -61,15 +49,15 @@ export default function Dashboard() {
   }, [])
 
   const quickActions = [
-    { key: 'products', title: '商品管理', icon: <AppstoreOutlined />, color: '#52c41a', desc: '维护商品与安全库存' },
-    { key: 'orders', title: '订单管理', icon: <ProfileOutlined />, color: '#fa8c16', desc: '创建与跟踪订单' },
-    { key: 'purchases', title: '采购入库', icon: <ShoppingOutlined />, color: '#1677ff', desc: '补货采购' },
-    { key: 'inventories', title: '库存管理', icon: <ShopOutlined />, color: '#13c2c2', desc: '查看库存流水' },
+    { key: 'products', title: t('menu.products'), icon: <AppstoreOutlined />, color: '#52c41a', desc: t('dashboard.descProducts') },
+    { key: 'orders', title: t('menu.orders'), icon: <ProfileOutlined />, color: '#fa8c16', desc: t('dashboard.descOrders') },
+    { key: 'purchases', title: t('menu.purchases'), icon: <ShoppingOutlined />, color: '#1677ff', desc: t('dashboard.descPurchases') },
+    { key: 'inventories', title: t('menu.inventories'), icon: <ShopOutlined />, color: '#13c2c2', desc: t('dashboard.descInventories') },
   ]
 
   const warningColumns: ColumnsType<LowStockItem> = [
     {
-      title: '商品',
+      title: t('common.product'),
       key: 'name',
       render: (_: unknown, r: LowStockItem) => (
         <div>
@@ -81,101 +69,101 @@ export default function Dashboard() {
       ),
     },
     {
-      title: '可用库存',
+      title: t('inventory.availableStock'),
       dataIndex: 'availableStock',
       width: 110,
       render: (v: number) => <span style={{ color: v === 0 ? '#cf1322' : '#fa8c16', fontWeight: 600 }}>{v}</span>,
     },
     {
-      title: '安全库存',
+      title: t('product.safetyStock'),
       dataIndex: 'warningThreshold',
       width: 100,
-      render: (v: number) => (v > 0 ? v : <Text type="secondary">未设置</Text>),
+      render: (v: number) => (v > 0 ? v : <Text type="secondary">{t('common.notSet')}</Text>),
     },
     {
-      title: '预警级别',
+      title: t('dashboard.alertLevel'),
       dataIndex: 'level',
       width: 130,
       render: (lv: string) =>
-        lv === 'out' ? <Tag color="red">缺货</Tag> : <Tag color="orange">低于安全库存</Tag>,
+        lv === 'out' ? <Tag color="red">{t('dashboard.outOfStock')}</Tag> : <Tag color="orange">{t('dashboard.belowSafety')}</Tag>,
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 100,
-      render: () => <a onClick={() => navigate('/products')}>去补货</a>,
+      render: () => <a onClick={() => navigate('/products')}>{t('dashboard.restock')}</a>,
     },
   ]
 
   return (
-    <div>
-      <Title level={3} style={{ marginBottom: 4 }}>
-        经营概览
+    <div className="dashboard-page">
+      <Title level={3} className="page-title">
+        {t('dashboard.overview')}
       </Title>
       <Text type="secondary">
-        欢迎回来，{user?.name || user?.username} ｜ 当前角色：
-        {user ? ROLE_LABEL[user.role] || user.role : '-'} ｜{' '}
+        {t('dashboard.welcome', { name: user?.name || user?.username })} ｜{' '}
+        {t('dashboard.currentRole', { role: user ? t(ROLE_LABEL[user.role] || user.role) : '-' })} ｜{' '}
         {stats?.monthLabel || ''}
       </Text>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: 80 }}>
+        <div className="dashboard-loading">
           <Spin size="large" />
         </div>
       ) : (
         stats && (
           <>
             {/* 基础档案 + 订单 */}
-            <Row gutter={16} style={{ marginTop: 20 }}>
+            <Row gutter={16} className="dashboard-row">
               <Col span={4}>
                 <Card>
                   <Statistic
-                    title="商品总数"
+                    title={t('dashboard.productTotal')}
                     value={stats.productTotal}
                     prefix={<AppstoreOutlined />}
-                    suffix={<Text type="secondary" style={{ fontSize: 12 }}>在售 {stats.productOnSale}</Text>}
+                    suffix={<Text type="secondary" style={{ fontSize: 12 }}>{t('dashboard.onSaleCount', { count: stats.productOnSale })}</Text>}
                   />
                 </Card>
               </Col>
               <Col span={4}>
                 <Card>
-                  <Statistic title="客户数" value={stats.customerTotal} prefix={<TeamOutlined />} />
+                  <Statistic title={t('dashboard.customerCount')} value={stats.customerTotal} prefix={<TeamOutlined />} />
                 </Card>
               </Col>
               <Col span={4}>
                 <Card>
-                  <Statistic title="供应商数" value={stats.supplierTotal} prefix={<SolutionOutlined />} />
+                  <Statistic title={t('dashboard.supplierCount')} value={stats.supplierTotal} prefix={<SolutionOutlined />} />
                 </Card>
               </Col>
               <Col span={4}>
                 <Card>
-                  <Statistic title="仓库数" value={stats.warehouseTotal} prefix={<ShopOutlined />} />
+                  <Statistic title={t('dashboard.warehouseCount')} value={stats.warehouseTotal} prefix={<ShopOutlined />} />
                 </Card>
               </Col>
               <Col span={4}>
                 <Card>
                   <Statistic
-                    title="进行中订单"
+                    title={t('dashboard.processingOrders')}
                     value={stats.orderProcessing}
                     prefix={<ProfileOutlined />}
                     valueStyle={{ color: '#fa8c16' }}
-                    suffix={<Text type="secondary" style={{ fontSize: 12 }}>共 {stats.orderTotal}</Text>}
+                    suffix={<Text type="secondary" style={{ fontSize: 12 }}>{t('dashboard.totalCount', { count: stats.orderTotal })}</Text>}
                   />
                 </Card>
               </Col>
               <Col span={4}>
                 <Card>
-                  <Statistic title="本月订单" value={stats.orderThisMonth} prefix={<ProfileOutlined />} />
+                  <Statistic title={t('dashboard.ordersThisMonth')} value={stats.orderThisMonth} prefix={<ProfileOutlined />} />
                 </Card>
               </Col>
             </Row>
 
             {/* 资金 */}
-            <Row gutter={16} style={{ marginTop: 16 }}>
+            <Row gutter={16} className="dashboard-row">
               <Col span={6}>
                 <Card>
                   <Statistic
-                    title={`${stats.monthLabel}销售额`}
+                    title={`${stats.monthLabel}${t('dashboard.sales')}`}
                     value={money(stats.salesThisMonth)}
                     prefix={<DollarOutlined />}
                     valueStyle={{ color: '#cf1322' }}
@@ -185,7 +173,7 @@ export default function Dashboard() {
               <Col span={6}>
                 <Card>
                   <Statistic
-                    title={`${stats.monthLabel}采购额`}
+                    title={`${stats.monthLabel}${t('dashboard.purchaseMonth')}`}
                     value={money(stats.purchaseThisMonth)}
                     prefix={<ShoppingOutlined />}
                     valueStyle={{ color: '#1677ff' }}
@@ -194,14 +182,14 @@ export default function Dashboard() {
               </Col>
               <Col span={6}>
                 <Card>
-                  <Statistic title="采购总额" value={money(stats.purchaseTotal)} prefix={<ShoppingOutlined />} />
+                  <Statistic title={t('dashboard.purchaseTotal')} value={money(stats.purchaseTotal)} prefix={<ShoppingOutlined />} />
                 </Card>
               </Col>
               <Col span={6}>
                 <Card>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <Statistic
-                      title="库存预警"
+                      title={t('dashboard.stockAlerts')}
                       value={stats.lowStockCount}
                       prefix={<WarningOutlined />}
                       valueStyle={{ color: stats.lowStockCount > 0 ? '#cf1322' : '#52c41a' }}
@@ -224,14 +212,14 @@ export default function Dashboard() {
               title={
                 <span>
                   <WarningOutlined style={{ color: stats.lowStockCount > 0 ? '#cf1322' : '#52c41a', marginRight: 8 }} />
-                  库存预警（仅统计在售商品）
+                  {t('dashboard.stockAlertsTitle')}
                 </span>
               }
-              style={{ marginTop: 16 }}
-              extra={<a onClick={() => navigate('/products')}>前往商品管理</a>}
+              className="dashboard-card"
+              extra={<a onClick={() => navigate('/products')}>{t('dashboard.goToProducts')}</a>}
             >
               {stats.lowStockItems.length === 0 ? (
-                <Empty description="当前无库存预警，库存健康" />
+                <Empty description={t('dashboard.noAlerts')} />
               ) : (
                 <Table
                   rowKey="productId"
@@ -247,13 +235,13 @@ export default function Dashboard() {
       )}
 
       {/* 快捷入口 */}
-      <Title level={4} style={{ marginTop: 32 }}>
-        快捷入口
+      <Title level={4} className="dashboard-quick-title">
+        {t('dashboard.quickActions')}
       </Title>
       <Row gutter={16}>
         {quickActions.map((a) => (
           <Col span={6} key={a.key}>
-            <Card hoverable onClick={() => navigate(`/${a.key}`)} style={{ textAlign: 'center' }}>
+            <Card hoverable onClick={() => navigate(`/${a.key}`)} className="dashboard-quick-card">
               <div style={{ fontSize: 32, color: a.color }}>{a.icon}</div>
               <div style={{ marginTop: 8, fontWeight: 600 }}>{a.title}</div>
               <Text type="secondary" style={{ fontSize: 12 }}>

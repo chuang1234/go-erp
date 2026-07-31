@@ -3,12 +3,15 @@ import { Card, Form, Input, Button, message, Descriptions, Spin } from 'antd'
 import { useAuth } from '@/store/AuthContext'
 import { updateProfile, changePassword } from '@/api'
 import type { UpdateProfileRequest, ChangePasswordRequest } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './Profile.less'
 
-const ROLE_LABEL: Record<string, string> = { admin: '管理员', manager: '经理', staff: '员工' }
+const ROLE_LABEL: Record<string, string> = { admin: 'role.admin', manager: 'role.manager', staff: 'role.staff' }
 
 export default function Profile() {
   const { user, refreshUser } = useAuth()
+  const { t } = useTranslation()
   const [profileForm] = Form.useForm()
   const [pwdForm] = Form.useForm()
   const [saving, setSaving] = useState(false)
@@ -30,7 +33,7 @@ export default function Profile() {
         phone: values.phone,
       }
       await updateProfile(data)
-      message.success('资料已更新')
+      message.success(t('profile.profileUpdated'))
       await refreshUser()
     } catch (e: unknown) {
       if (e instanceof Error) message.error(e.message)
@@ -48,7 +51,7 @@ export default function Profile() {
         newPassword: values.newPassword,
       }
       await changePassword(data)
-      message.success('密码修改成功，请重新登录')
+      message.success(t('profile.passwordChanged'))
       pwdForm.resetFields()
     } catch (e: unknown) {
       if (e instanceof Error) message.error(e.message)
@@ -60,68 +63,68 @@ export default function Profile() {
   if (!user) return <Spin />
 
   return (
-    <div>
-      <h2>个人信息</h2>
-      <Card style={{ marginBottom: 24 }}>
+    <div className="profile-page">
+      <h2 className="page-title">{t('menu.profile')}</h2>
+      <Card className="card-gap">
         <Descriptions column={2} bordered>
-          <Descriptions.Item label="登录名">{user.username}</Descriptions.Item>
-          <Descriptions.Item label="角色">{ROLE_LABEL[user.role] || user.role}</Descriptions.Item>
-          <Descriptions.Item label="状态">{user.status === 1 ? '启用' : '禁用'}</Descriptions.Item>
-          <Descriptions.Item label="租户 ID">{user.tenantId}</Descriptions.Item>
-          <Descriptions.Item label="创建时间">
+          <Descriptions.Item label={t('profile.loginName')}>{user.username}</Descriptions.Item>
+          <Descriptions.Item label={t('common.role')}>{t(ROLE_LABEL[user.role] || user.role)}</Descriptions.Item>
+          <Descriptions.Item label={t('common.status')}>{user.status === 1 ? t('common.enabled') : t('common.disabled')}</Descriptions.Item>
+          <Descriptions.Item label={t('profile.tenantId')}>{user.tenantId}</Descriptions.Item>
+          <Descriptions.Item label={t('common.createdAt')}>
             {dayjs(user.createdAt).format('YYYY-MM-DD HH:mm')}
           </Descriptions.Item>
-          <Descriptions.Item label="更新时间">
+          <Descriptions.Item label={t('common.updatedAt')}>
             {dayjs(user.updatedAt).format('YYYY-MM-DD HH:mm')}
           </Descriptions.Item>
         </Descriptions>
       </Card>
 
-      <Card title="修改资料" style={{ marginBottom: 24 }}>
-        <Form form={profileForm} layout="vertical" style={{ maxWidth: 480 }}>
-          <Form.Item name="name" label="姓名" rules={[{ required: true, message: '请输入姓名' }]}>
+      <Card title={t('profile.editProfile')} className="card-gap">
+        <Form form={profileForm} layout="vertical" className="profile-form">
+          <Form.Item name="name" label={t('common.personName')} rules={[{ required: true, message: t('common.pleaseEnterPersonName') }]}>
             <Input />
           </Form.Item>
           <Form.Item
             name="email"
-            label="邮箱"
-            rules={[{ required: true, type: 'email', message: '邮箱格式不正确' }]}
+            label={t('common.email')}
+            rules={[{ required: true, type: 'email', message: t('common.emailInvalid') }]}
           >
             <Input />
           </Form.Item>
-          <Form.Item name="phone" label="手机号">
+          <Form.Item name="phone" label={t('common.phone')}>
             <Input />
           </Form.Item>
           <Button type="primary" loading={saving} onClick={onSaveProfile}>
-            保存
+            {t('common.save')}
           </Button>
         </Form>
       </Card>
 
-      <Card title="修改密码">
-        <Form form={pwdForm} layout="vertical" style={{ maxWidth: 480 }}>
-          <Form.Item name="oldPassword" label="原密码" rules={[{ required: true, message: '请输入原密码' }]}>
+      <Card title={t('profile.changePassword')}>
+        <Form form={pwdForm} layout="vertical" className="profile-form">
+          <Form.Item name="oldPassword" label={t('profile.oldPassword')} rules={[{ required: true, message: t('profile.oldPasswordRequired') }]}>
             <Input.Password />
           </Form.Item>
           <Form.Item
             name="newPassword"
-            label="新密码"
-            rules={[{ required: true, min: 6, message: '新密码至少 6 位' }]}
+            label={t('profile.newPassword')}
+            rules={[{ required: true, min: 6, message: t('profile.newPasswordMin') }]}
           >
             <Input.Password />
           </Form.Item>
           <Form.Item
             name="confirm"
-            label="确认新密码"
+            label={t('profile.confirmPassword')}
             dependencies={['newPassword']}
             rules={[
-              { required: true, message: '请再次输入新密码' },
+              { required: true, message: t('profile.confirmPasswordRequired') },
               ({ getFieldValue }) => ({
                 validator(_, value) {
                   if (!value || getFieldValue('newPassword') === value) {
                     return Promise.resolve()
                   }
-                  return Promise.reject(new Error('两次输入不一致'))
+                  return Promise.reject(new Error(t('profile.passwordMismatch')))
                 },
               }),
             ]}
@@ -129,7 +132,7 @@ export default function Profile() {
             <Input.Password />
           </Form.Item>
           <Button type="primary" loading={changing} onClick={onChangePwd}>
-            修改密码
+            {t('profile.changePassword')}
           </Button>
         </Form>
       </Card>

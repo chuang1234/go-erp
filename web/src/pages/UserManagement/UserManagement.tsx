@@ -4,11 +4,14 @@ import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant
 import type { ColumnsType } from 'antd/es/table'
 import { getUserList, createUser, updateUser, deleteUser } from '@/api'
 import type { SafeUser, CreateUserRequest, UpdateUserRequest, ListQuery } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './UserManagement.less'
 
-const ROLE_LABEL: Record<string, string> = { admin: '管理员', manager: '经理', staff: '员工' }
+const ROLE_LABEL: Record<string, string> = { admin: 'role.admin', manager: 'role.manager', staff: 'role.staff' }
 
 export default function UserManagement() {
+  const { t } = useTranslation()
   const [data, setData] = useState<SafeUser[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -68,7 +71,7 @@ export default function UserManagement() {
           status: v.status,
         }
         await updateUser(editing.id, data2)
-        message.success('更新成功')
+        message.success(t('common.updated'))
       } else {
         const data2: CreateUserRequest = {
           username: v.username,
@@ -80,7 +83,7 @@ export default function UserManagement() {
           status: v.status,
         }
         await createUser(data2)
-        message.success('创建成功')
+        message.success(t('common.created'))
       }
       setModalOpen(false)
       loadData()
@@ -94,7 +97,7 @@ export default function UserManagement() {
   const handleDelete = async (id: number) => {
     try {
       await deleteUser(id)
-      message.success('删除成功')
+      message.success(t('common.deleted'))
       loadData()
     } catch {
       // 拦截器已处理
@@ -102,45 +105,43 @@ export default function UserManagement() {
   }
 
   const columns: ColumnsType<SafeUser> = [
-    { title: 'ID', dataIndex: 'id', width: 70 },
-    { title: '用户名', dataIndex: 'username', width: 120 },
-    { title: '姓名', dataIndex: 'name', width: 120 },
-    { title: '邮箱', dataIndex: 'email', width: 180 },
-    { title: '手机号', dataIndex: 'phone', width: 130 },
+    { title: t('common.id'), dataIndex: 'id', width: 70 },
+    { title: t('common.username'), dataIndex: 'username', width: 120 },
+    { title: t('common.personName'), dataIndex: 'name', width: 120 },
+    { title: t('common.email'), dataIndex: 'email', width: 180 },
+    { title: t('common.phone'), dataIndex: 'phone', width: 130 },
     {
-      title: '角色',
+      title: t('common.role'),
       dataIndex: 'role',
       width: 100,
       render: (r: string) => (
-        <Tag color={r === 'admin' ? 'purple' : r === 'manager' ? 'blue' : 'default'}>
-          {ROLE_LABEL[r] || r}
-        </Tag>
+        <Tag color={r === 'admin' ? 'purple' : r === 'manager' ? 'blue' : 'default'}>{t(ROLE_LABEL[r] || r)}</Tag>
       ),
     },
     {
-      title: '状态',
+      title: t('common.status'),
       dataIndex: 'status',
       width: 90,
-      render: (s: number) => (s === 1 ? <Tag color="green">启用</Tag> : <Tag color="red">禁用</Tag>),
+      render: (s: number) => (s === 1 ? <Tag color="green">{t('common.enabled')}</Tag> : <Tag color="red">{t('common.disabled')}</Tag>),
     },
     {
-      title: '创建时间',
+      title: t('common.createdAt'),
       dataIndex: 'createdAt',
       width: 170,
-      render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+      render: (t2: string) => (t2 ? dayjs(t2).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 130,
       render: (_, r) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>
-            编辑
+            {t('common.edit')}
           </Button>
-          <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
+          <Popconfirm title={t('common.confirmDelete')} onConfirm={() => handleDelete(r.id)}>
             <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-              删除
+              {t('common.delete')}
             </Button>
           </Popconfirm>
         </Space>
@@ -149,15 +150,15 @@ export default function UserManagement() {
   ]
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>用户管理</h2>
+    <div className="user-page">
+      <div className="page-header">
+        <h2 className="page-title">{t('menu.users')}</h2>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={loadData}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}>
-            新增用户
+            {t('user.add')}
           </Button>
         </Space>
       </div>
@@ -172,60 +173,60 @@ export default function UserManagement() {
             pageSize: query.size,
             total,
             showSizeChanger: true,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>
       <Modal
-        title={editing ? '编辑用户' : '新增用户'}
+        title={editing ? t('user.edit') : t('user.add')}
         open={modalOpen}
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
         confirmLoading={submitting}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
+        <Form form={form} layout="vertical" className="modal-form">
           <Form.Item
             name="username"
-            label="登录用户名"
-            rules={[{ required: true, message: '请输入用户名' }]}
+            label={t('user.loginUsername')}
+            rules={[{ required: true, message: t('user.usernameRequired') }]}
           >
-            <Input disabled={!!editing} placeholder="全局唯一" />
+            <Input disabled={!!editing} placeholder={t('user.globallyUnique')} />
           </Form.Item>
           {!editing && (
             <Form.Item
               name="password"
-              label="初始密码"
-              rules={[{ required: true, min: 6, message: '至少 6 位' }]}
+              label={t('user.initialPassword')}
+              rules={[{ required: true, min: 6, message: t('common.passwordMin6') }]}
             >
-              <Input.Password placeholder="至少 6 位" />
+              <Input.Password placeholder={t('common.passwordMin6')} />
             </Form.Item>
           )}
-          <Form.Item name="name" label="姓名" rules={[{ required: true, message: '请输入姓名' }]}>
+          <Form.Item name="name" label={t('common.personName')} rules={[{ required: true, message: t('common.pleaseEnterPersonName') }]}>
             <Input />
           </Form.Item>
           <Form.Item
             name="email"
-            label="邮箱"
-            rules={[{ required: true, type: 'email', message: '邮箱格式不正确' }]}
+            label={t('common.email')}
+            rules={[{ required: true, type: 'email', message: t('common.emailInvalid') }]}
           >
             <Input />
           </Form.Item>
-          <Form.Item name="phone" label="手机号">
+          <Form.Item name="phone" label={t('common.phone')}>
             <Input />
           </Form.Item>
-          <Form.Item name="role" label="角色" rules={[{ required: true, message: '请选择角色' }]}>
+          <Form.Item name="role" label={t('common.role')} rules={[{ required: true, message: t('user.roleRequired') }]}>
             <Select>
-              <Select.Option value="admin">管理员</Select.Option>
-              <Select.Option value="manager">经理</Select.Option>
-              <Select.Option value="staff">员工</Select.Option>
+              <Select.Option value="admin">{t('role.admin')}</Select.Option>
+              <Select.Option value="manager">{t('role.manager')}</Select.Option>
+              <Select.Option value="staff">{t('role.staff')}</Select.Option>
             </Select>
           </Form.Item>
-          <Form.Item name="status" label="状态">
+          <Form.Item name="status" label={t('common.status')}>
             <Select>
-              <Select.Option value={1}>启用</Select.Option>
-              <Select.Option value={0}>禁用</Select.Option>
+              <Select.Option value={1}>{t('common.enabled')}</Select.Option>
+              <Select.Option value={0}>{t('common.disabled')}</Select.Option>
             </Select>
           </Form.Item>
         </Form>

@@ -1,46 +1,20 @@
 import { useEffect, useState, useCallback } from 'react'
-import {
-  Table,
-  Button,
-  Space,
-  Modal,
-  Form,
-  Input,
-  InputNumber,
-  Select,
-  message,
-  Card,
-  Drawer,
-  Tag,
-} from 'antd'
+import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, message, Card, Drawer, Tag } from 'antd'
 import { PlusOutlined, ReloadOutlined, HistoryOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
-import {
-  getInventoryList,
-  getInventoryHistory,
-  stockIn,
-  getWarehouseList,
-  getProductList,
-} from '@/api'
-import type {
-  InventoryView,
-  InventoryHistoryView,
-  Warehouse,
-  Product,
-  CreateInventoryRequest,
-  ListQuery,
-} from '@/types'
+import { getInventoryList, getInventoryHistory, stockIn, getWarehouseList, getProductList } from '@/api'
+import type { InventoryView, InventoryHistoryView, Warehouse, Product, CreateInventoryRequest, ListQuery } from '@/types'
 import { INV_CHANGE_LABEL } from '@/types'
+import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
+import './Inventory.less'
 
 export default function Inventory() {
+  const { t } = useTranslation()
   const [data, setData] = useState<InventoryView[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState<ListQuery & { warehouseId?: number; productId?: number }>({
-    page: 1,
-    size: 10,
-  })
+  const [query, setQuery] = useState<ListQuery & { warehouseId?: number; productId?: number }>({ page: 1, size: 10 })
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [products, setProducts] = useState<Product[]>([])
 
@@ -54,17 +28,11 @@ export default function Inventory() {
   const [history, setHistory] = useState<InventoryHistoryView[]>([])
   const [historyTotal, setHistoryTotal] = useState(0)
   const [historyLoading, setHistoryLoading] = useState(false)
-  const [historyQuery, setHistoryQuery] = useState<ListQuery & { warehouseId?: number; productId?: number }>({
-    page: 1,
-    size: 10,
-  })
+  const [historyQuery, setHistoryQuery] = useState<ListQuery & { warehouseId?: number; productId?: number }>({ page: 1, size: 10 })
 
   const loadOptions = useCallback(async () => {
     try {
-      const [w, p] = await Promise.all([
-        getWarehouseList({ page: 1, size: 200 }),
-        getProductList({ page: 1, size: 200 }),
-      ])
+      const [w, p] = await Promise.all([getWarehouseList({ page: 1, size: 200 }), getProductList({ page: 1, size: 200 })])
       setWarehouses(w.data.list || [])
       setProducts(p.data.list || [])
     } catch {
@@ -113,7 +81,7 @@ export default function Inventory() {
         remark: v.remark,
       }
       await stockIn(data2)
-      message.success(v.changeType === 'adjust' ? '调整成功' : '入库成功')
+      message.success(v.changeType === 'adjust' ? t('inventory.adjusted') : t('inventory.stockedIn'))
       setModalOpen(false)
       loadData()
     } catch (e: unknown) {
@@ -149,57 +117,62 @@ export default function Inventory() {
   }
 
   const columns: ColumnsType<InventoryView> = [
-    { title: '仓库', dataIndex: 'warehouseName', width: 140 },
-    { title: 'SKU', dataIndex: 'sku', width: 120 },
-    { title: '商品', dataIndex: 'productName', width: 160 },
+    { title: t('common.warehouse'), dataIndex: 'warehouseName', width: 140 },
+    { title: t('product.sku'), dataIndex: 'sku', width: 120 },
+    { title: t('common.product'), dataIndex: 'productName', width: 160 },
     {
-      title: '可用库存',
+      title: t('inventory.availableStock'),
       dataIndex: 'quantity',
       width: 100,
       render: (v: number) => <span style={{ color: v > 0 ? '#389e0d' : '#cf1322' }}>{v}</span>,
     },
-    { title: '锁定库存', dataIndex: 'lockedQuantity', width: 100, render: (v: number) => (v > 0 ? <Tag color="orange">{v}</Tag> : v) },
     {
-      title: '在库总量',
+      title: t('inventory.lockedStock'),
+      dataIndex: 'lockedQuantity',
       width: 100,
-      render: (_, r: InventoryView) => (r.quantity + r.lockedQuantity),
+      render: (v: number) => (v > 0 ? <Tag color="orange">{v}</Tag> : v),
     },
     {
-      title: '更新时间',
+      title: t('inventory.onHandTotal'),
+      width: 100,
+      render: (_, r: InventoryView) => r.quantity + r.lockedQuantity,
+    },
+    {
+      title: t('common.updatedAt'),
       dataIndex: 'updatedAt',
       width: 170,
-      render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       key: 'action',
       width: 120,
       render: (_, r) => (
         <Button type="link" size="small" icon={<HistoryOutlined />} onClick={() => openHistory(r)}>
-          流水
+          {t('inventory.history')}
         </Button>
       ),
     },
   ]
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>库存管理</h2>
+    <div className="inventory-page">
+      <div className="page-header">
+        <h2 className="page-title">{t('menu.inventories')}</h2>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={loadData}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openStockIn}>
-            入库 / 调整
+            {t('inventory.stockInAdjust')}
           </Button>
         </Space>
       </div>
       <Card>
-        <Space style={{ marginBottom: 12 }} wrap>
+        <Space className="inventory-filters" wrap>
           <Select
             allowClear
-            placeholder="按仓库筛选"
+            placeholder={t('inventory.filterByWarehouse')}
             style={{ width: 180 }}
             value={query.warehouseId}
             onChange={(v) => setQuery({ ...query, warehouseId: v, page: 1 })}
@@ -209,7 +182,7 @@ export default function Inventory() {
             allowClear
             showSearch
             optionFilterProp="label"
-            placeholder="按商品筛选"
+            placeholder={t('inventory.filterByProduct')}
             style={{ width: 200 }}
             value={query.productId}
             onChange={(v) => setQuery({ ...query, productId: v, page: 1 })}
@@ -226,60 +199,60 @@ export default function Inventory() {
             pageSize: query.size,
             total,
             showSizeChanger: true,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => setQuery({ ...query, page: p, size: s }),
           }}
         />
       </Card>
 
       <Modal
-        title="入库 / 调整库存"
+        title={t('inventory.stockInAdjustTitle')}
         open={modalOpen}
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
         confirmLoading={submitting}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item name="changeType" label="操作类型" rules={[{ required: true }]}>
+        <Form form={form} layout="vertical" className="modal-form">
+          <Form.Item name="changeType" label={t('inventory.operationType')} rules={[{ required: true }]}>
             <Select>
-              <Select.Option value="stock_in">入库（增加）</Select.Option>
-              <Select.Option value="adjust">调整（可正可负）</Select.Option>
+              <Select.Option value="stock_in">{t('inventory.stockIn')}</Select.Option>
+              <Select.Option value="adjust">{t('inventory.adjust')}</Select.Option>
             </Select>
           </Form.Item>
-          <Form.Item name="warehouseId" label="仓库" rules={[{ required: true, message: '请选择仓库' }]}>
+          <Form.Item name="warehouseId" label={t('common.warehouse')} rules={[{ required: true, message: t('inventory.warehouseRequired') }]}>
             <Select
               showSearch
               optionFilterProp="label"
-              options={warehouses.map((w) => ({ value: w.id, label: `${w.name}（${w.salesRegions || '不限区域'}）` }))}
+              options={warehouses.map((w) => ({ value: w.id, label: `${w.name}（${w.salesRegions || t('common.noRegion')}）` }))}
             />
           </Form.Item>
-          <Form.Item name="productId" label="商品" rules={[{ required: true, message: '请选择商品' }]}>
+          <Form.Item name="productId" label={t('common.product')} rules={[{ required: true, message: t('inventory.productRequired') }]}>
             <Select
               showSearch
               optionFilterProp="label"
               options={products.map((p) => ({ value: p.id, label: `${p.name}（¥${p.price.toFixed(2)}）` }))}
             />
           </Form.Item>
-          <Form.Item name="quantity" label="变动数量" rules={[{ required: true, message: '请输入数量' }]} tooltip="正数为增加，调整模式可填负数">
-            <InputNumber min={-1000000} precision={0} style={{ width: '100%' }} />
+          <Form.Item
+            name="quantity"
+            label={t('inventory.quantity')}
+            rules={[{ required: true, message: t('inventory.quantityRequired') }]}
+            tooltip={t('inventory.quantityTooltip')}
+          >
+            <InputNumber min={-1000000} precision={0} className="full-width" />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input placeholder="选填，如：采购入库 / 盘盈" />
+          <Form.Item name="remark" label={t('common.remark')}>
+            <Input placeholder={t('inventory.remarkPlaceholder')} />
           </Form.Item>
         </Form>
       </Modal>
 
-      <Drawer
-        title="库存变动流水"
-        width={760}
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-      >
-        <Space style={{ marginBottom: 12 }} wrap>
+      <Drawer title={t('inventory.historyTitle')} width={760} open={historyOpen} onClose={() => setHistoryOpen(false)}>
+        <Space className="inventory-filters" wrap>
           <Select
             allowClear
-            placeholder="按仓库筛选"
+            placeholder={t('inventory.filterByWarehouse')}
             style={{ width: 160 }}
             value={historyQuery.warehouseId}
             onChange={(v) => {
@@ -293,7 +266,7 @@ export default function Inventory() {
             allowClear
             showSearch
             optionFilterProp="label"
-            placeholder="按商品筛选"
+            placeholder={t('inventory.filterByProduct')}
             style={{ width: 180 }}
             value={historyQuery.productId}
             onChange={(v) => {
@@ -310,36 +283,32 @@ export default function Inventory() {
           loading={historyLoading}
           columns={[
             {
-              title: '类型',
+              title: t('inventory.type'),
               dataIndex: 'changeType',
               width: 80,
-              render: (t: string) => {
-                const l = INV_CHANGE_LABEL[t]
-                return <Tag color={l?.color}>{l?.text || t}</Tag>
+              render: (t2: string) => {
+                const l = INV_CHANGE_LABEL[t2]
+                return <Tag color={l?.color}>{t(l?.text || t2)}</Tag>
               },
             },
-            { title: '仓库', dataIndex: 'warehouseName', width: 110 },
-            { title: '商品', dataIndex: 'productName', width: 120 },
+            { title: t('common.warehouse'), dataIndex: 'warehouseName', width: 110 },
+            { title: t('common.product'), dataIndex: 'productName', width: 120 },
             {
-              title: '变动',
+              title: t('inventory.change'),
               dataIndex: 'changeQty',
               width: 80,
-              render: (v: number) => (
-                <span style={{ color: v >= 0 ? '#cf1322' : '#389e0d' }}>
-                  {v >= 0 ? `+${v}` : v}
-                </span>
-              ),
+              render: (v: number) => <span style={{ color: v >= 0 ? '#cf1322' : '#389e0d' }}>{v >= 0 ? `+${v}` : v}</span>,
             },
-            { title: '变动前', dataIndex: 'beforeQty', width: 80 },
-            { title: '变动后', dataIndex: 'afterQty', width: 80 },
-            { title: '锁定前', dataIndex: 'beforeLocked', width: 80 },
-            { title: '锁定后', dataIndex: 'afterLocked', width: 80 },
-            { title: '备注', dataIndex: 'remark', width: 120 },
+            { title: t('inventory.before'), dataIndex: 'beforeQty', width: 80 },
+            { title: t('inventory.after'), dataIndex: 'afterQty', width: 80 },
+            { title: t('inventory.lockedBefore'), dataIndex: 'beforeLocked', width: 80 },
+            { title: t('inventory.lockedAfter'), dataIndex: 'afterLocked', width: 80 },
+            { title: t('common.remark'), dataIndex: 'remark', width: 120 },
             {
-              title: '时间',
+              title: t('common.time'),
               dataIndex: 'createdAt',
               width: 160,
-              render: (t: string) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '-'),
+              render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
             },
           ]}
           dataSource={history}
@@ -347,7 +316,7 @@ export default function Inventory() {
             current: historyQuery.page,
             pageSize: historyQuery.size,
             total: historyTotal,
-            showTotal: (t) => `共 ${t} 条`,
+            showTotal: (total) => t('common.totalItems', { total }),
             onChange: (p, s) => {
               const next = { ...historyQuery, page: p, size: s }
               setHistoryQuery(next)
