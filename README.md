@@ -1,17 +1,41 @@
-# Go Web App
+# ERP 全栈项目（Go + React）
 
-Go (Gin) + React (Vite + TypeScript + Ant Design) 全栈 Web 项目脚手架，具备清晰的分层架构和良好的可扩展性。
+一个基于 **Go (Gin) + React (Vite + TypeScript + Ant Design)** 的进销存 / ERP 全栈应用脚手架，具备清晰的分层架构、基于 JWT 的多租户鉴权、按角色的权限控制、以及 key 化的中英文国际化能力。
 
 ## 技术栈
 
 | 层级 | 技术 |
 |------|------|
 | 后端框架 | Gin v1.12 |
+| ORM | GORM（默认 MySQL，可切换 PostgreSQL / 内存模式） |
+| 鉴权 | JWT（AccessToken + RefreshToken）+ 基于角色的中间件 |
 | 前端框架 | React 18 + TypeScript |
 | UI 组件库 | Ant Design 5 |
 | 构建工具 | Vite 6 |
 | 路由 | React Router 6 |
 | HTTP 客户端 | Axios |
+| 国际化 | 自研 key 化 i18n（中 / 英双词典 + 运行时回退） |
+| 样式 | Less（按页面分文件，作用域隔离） |
+
+## 功能模块
+
+项目已内置一套较为完整的进销存业务模块：
+
+| 模块 | 说明 | 默认权限 |
+|------|------|----------|
+| 认证 / 账户 | 注册（一步建租户 + 管理员）、登录、刷新令牌、登出、个人信息、改密码 | 任意登录用户 |
+| 仪表盘 | 经营概览统计（库存、订单、金额等） | 任意登录用户 |
+| 用户管理 | 租户内用户的增删改查 | 管理员 |
+| 仓库 | 仓库信息的增删改查 | 管理员 / 经理 |
+| 商品目录 | 商品分类的增删改查 | 管理员 / 经理 |
+| 商品 | 商品（含分类、多仓库库存）增删改查 | 管理员 / 经理 |
+| 库存 | 入库 / 出库 / 调整等库存变动、库存列表、库存流水 | 管理员 / 经理 |
+| 订单 | 销售订单创建、列表、详情、状态流转、删除（员工可下单） | 管理员 / 经理 / 员工 |
+| 客户 | 客户信息增删改查 | 管理员 / 经理 |
+| 供应商 | 供应商信息增删改查 | 管理员 / 经理 |
+| 采购单 | 采购单创建、列表、详情、确认入库（增库存 + 写流水）、状态流转、删除 | 管理员 / 经理 |
+
+角色：`admin`（租户管理员，可管理本租户所有资源与用户） / `manager`（经理，可管理业务数据） / `staff`（员工，受限操作）。
 
 ## 项目结构
 
@@ -19,35 +43,49 @@ Go (Gin) + React (Vite + TypeScript + Ant Design) 全栈 Web 项目脚手架，�
 .
 ├── cmd/
 │   └── server/
-│       └── main.go              # 程序入口
-├── internal/                     # 后端内部代码（不可外部引用）
-│   ├── config/                  # 配置加载
-│   ├── handler/                 # HTTP 处理器（接收请求、返回响应）
-│   ├── service/                 # 业务逻辑层
-│   ├── repository/              # 数据访问层
-│   ├── model/                   # 数据模型 & 请求/响应结构
-│   ├── middleware/              # 中间件（CORS、Recovery、Logger）
-│   └── router/                  # 路由注册
-├── pkg/                          # 可复用工具包
-│   ├── response/                # 统一响应格式
-│   └── logger/                  # 日志工具
+│       └── main.go                  # 程序入口
+├── internal/                         # 后端内部代码（不可外部引用）
+│   ├── config/                      # 配置加载
+│   ├── context/                     # gin.Context 扩展（写入/读取当前用户）
+│   ├── db/                          # 数据库连接与 AutoMigrate
+│   ├── handler/                     # HTTP 处理器（参数校验、调用 Service、返回响应）
+│   ├── service/                     # 业务逻辑层
+│   ├── repository/                  # 数据访问层（GORM 实现）
+│   ├── model/                       # 数据模型 & 请求/响应结构
+│   ├── middleware/                  # 中间件（CORS、Recovery、Logger、Auth、RequireRole）
+│   └── router/                      # 路由注册与依赖注入
+├── pkg/                             # 可复用工具包
+│   ├── response/                    # 统一响应格式
+│   └── logger/                      # 日志工具
 ├── configs/
-│   └── config.yaml              # 配置文件
-├── web/                          # React 前端
+│   └── config.yaml                  # 配置文件
+├── web/                             # React 前端
 │   ├── src/
-│   │   ├── api/                 # API 请求封装
-│   │   ├── components/          # 通用组件
-│   │   ├── hooks/               # 自定义 Hooks
-│   │   ├── layouts/             # 布局组件
-│   │   ├── pages/               # 页面组件
-│   │   ├── types/               # TypeScript 类型定义
-│   │   ├── utils/               # 工具函数
-│   │   ├── App.tsx              # 根组件 & 路由
-│   │   ├── main.tsx             # 入口
-│   │   └── index.css            # 全局样式
+│   │   ├── api/                     # API 请求封装（按模块分文件）
+│   │   ├── auth/                    # 令牌本地存取（token.ts）
+│   │   ├── components/              # 通用组件
+│   │   ├── hooks/                   # 自定义 Hooks
+│   │   ├── i18n/                    # 国际化（见「国际化」章节）
+│   │   │   ├── index.tsx            # Provider + useTranslation / useI18n
+│   │   │   └── locales/
+│   │   │       ├── zh-CN.ts         # 中文词典（真源，导出 Dict 类型）
+│   │   │       └── en-US.ts         # 英文词典（与 zh-CN 同结构）
+│   │   ├── layouts/                 # 布局组件（MainLayout + MainLayout.less）
+│   │   ├── pages/                   # 页面组件（每个页面一个文件夹，见「样式约定」）
+│   │   │   ├── Login/   Login.tsx + Login.less
+│   │   │   ├── Dashboard/ ...
+│   │   │   ├── UserManagement/ ...
+│   │   │   ├── Profile/ Customer/ Supplier/ Warehouse/ Category/
+│   │   │   └── Product/ Inventory/ Order/ Purchase/ （各 Xxx.tsx + Xxx.less）
+│   │   ├── store/                   # 全局状态（AuthContext.tsx）
+│   │   ├── types/                   # TypeScript 类型定义
+│   │   ├── utils/                   # 工具函数
+│   │   ├── App.tsx                  # 根组件 & 路由
+│   │   ├── main.tsx                 # 入口
+│   │   └── index.css                # 全局样式（仅 reset + 少量工具类）
 │   ├── index.html
 │   ├── package.json
-│   ├── vite.config.ts           # Vite 配置（含开发代理）
+│   ├── vite.config.ts               # Vite 配置（开发代理 /api → :8080）
 │   └── tsconfig.json
 ├── go.mod
 ├── go.sum
@@ -58,7 +96,7 @@ Go (Gin) + React (Vite + TypeScript + Ant Design) 全栈 Web 项目脚手架，�
 
 ### 环境要求
 
-- Go >= 1.21
+- Go >= 1.21（建议 1.22+）
 - Node.js >= 18
 - npm >= 9
 
@@ -78,31 +116,53 @@ cd web && npm install
 # 终端 1：启动后端（监听 :8080）
 go run cmd/server/main.go -config configs/config.yaml
 
-# 终端 2：启动前端（监听 :5173，自动代理 /api 到后端）
+# 终端 2：启动前端（监听 :5173，自动代理 /api 到后端 :8080）
 cd web && npm run dev
 ```
 
 浏览器访问 http://localhost:5173
 
+> 提示：第一次启动若配置了真实数据库，会自动建库并 AutoMigrate 建表；无需手动建表。若只想本地快速体验，把 `config.yaml` 的 `database.driver` 设为 `none`/`memory` 即可回退到内存仓储，无需任何数据库。
+
 ### 3. 生产构建
 
-```bash
-# 构建前端
-cd web && npm run build
+前端是独立的静态 SPA，后端仅提供 API（**当前未将前端嵌入 Go 二进制**，也没有静态文件服务），因此两者分开部署：
 
-# 构建后端
+```bash
+# 1) 构建前端静态资源
+cd web && npm run build        # 产物位于 web/dist/（HTML + JS + CSS）
+
+# 2) 构建后端 API 服务
 go build -o dist/server cmd/server/main.go
 
-# 运行
+# 3) 运行后端（默认 :8080）
 ./dist/server -config configs/config.yaml
 ```
 
-或使用 Makefile：
+**前端部署**：将 `web/dist/` 交给任意静态服务器 / Nginx 托管，并让 `/api` 反向代理到后端 `:8080`。示例 Nginx 片段：
+
+```nginx
+server {
+    listen 80;
+    root /path/to/web/dist;
+    try_files $uri $uri/ /index.html;   # SPA 回退
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+}
+```
+
+### Makefile 速查
 
 ```bash
-make build    # 构建前后端
-make run      # 运行
-make dev      # 同时启动前后端开发服务
+make dev         # 同时启动前后端开发服务
+make build       # 构建前端 + 后端
+make run         # 运行已构建的后端服务
+make tidy        # 安装后端依赖
+make install-web # 安装前端依赖
+make clean       # 清理 dist / node_modules
 ```
 
 ## 架构说明
@@ -117,39 +177,129 @@ Service     负责业务逻辑编排
 Repository  负责数据持久化（默认 GORM + MySQL；driver 设为 none/memory 时回退内存实现）
 ```
 
-依赖注入在 `internal/router/router.go` 中完成，新增模块只需：
+依赖注入在 `internal/router/router.go` 的 `NewRouter` 中完成，新增模块只需：
 1. 在 `model/` 定义模型
 2. 在 `repository/` 实现数据访问
 3. 在 `service/` 实现业务逻辑
 4. 在 `handler/` 实现 HTTP 处理
-5. 在 `router/` 注册路由
+5. 在 `router/registerRoutes` 中注入依赖并注册路由
 
 ### 前端结构
 
 ```
-api/          按模块组织 API 调用，统一通过 request.ts 处理拦截
-pages/        页面级组件，对应路由
-layouts/      布局组件
+api/          按模块组织 API 调用，统一通过 request.ts 处理拦截（注入令牌、统一错误）
+pages/        页面级组件，每个页面一个文件夹（见「样式约定」）
+layouts/      布局组件（侧边菜单 + 顶栏语言切换）
+store/        全局状态（AuthContext 提供 user / login / logout）
+auth/         令牌在浏览器本地的存取工具（localStorage）
+i18n/         国际化（见「国际化」章节）
 types/        全局类型定义
 ```
 
-新增页面时：
-1. 在 `pages/` 创建页面组件
-2. 在 `App.tsx` 添加路由
-3. 在 `layouts/MainLayout.tsx` 添加菜单项
+## 鉴权与权限
 
-## API 示例
+- 登录成功后，后端返回 `accessToken` + `refreshToken`；前端通过 `auth/token.ts` 存入 `localStorage`，并在 `request.ts` 中以 `Authorization: Bearer <accessToken>` 发送。
+- 访问令牌过期时，前端自动用刷新令牌调用 `/api/v1/auth/refresh` 续期。
+- 全局状态由 `store/AuthContext.tsx` 提供：`useAuth()` 可拿到 `user / loading / login / register / logout / refreshUser`。
+- 受保护的路由由 `RequireAuth` 组件守卫；后端则通过 `middleware.AuthMiddleware`（校验 Bearer Token 并注入当前用户）与 `middleware.RequireRole(...)`（角色校验，必须放在 AuthMiddleware 之后）双重保护。
 
-内置 User 模块的完整 CRUD：
+## 国际化（i18n）
+
+采用 **key 化** 方案：中英文分别放在两个文件中，使用**完全相同**的 key（点路径，如 `common.save`、`order.confirmAction`），而非把中文当作 key。
+
+- `web/src/i18n/locales/zh-CN.ts` —— 中文词典，**唯一真源**；导出 `export type Dict = typeof zhCN`。
+- `web/src/i18n/locales/en-US.ts` —— 英文词典，声明为 `const enUS: Dict = {...}`。因为英文词典被强制约束为 `Dict` 类型，**只要漏翻任何一个 key，`tsc` 就会直接报编译错误**，TypeScript 自动保证双语 parity。
+- `web/src/i18n/index.tsx` —— 提供 `I18nProvider`、`useTranslation` / `useI18n`（兼容 react-i18next 用法），以及 `t(key, params)`：
+  - 按点路径解析嵌套字典；
+  - 兜底链：**当前语言 → 中文 → key 本身**（缺失也绝不出现空白或乱码）；
+  - 语言选择持久化到 `localStorage`（键 `erp-locale`），同时切换 antd 组件的本地化（`zh_CN` / `en_US`）。
+
+**使用方式：**
+
+```tsx
+import { useTranslation } from '@/i18n'
+
+function MyPage() {
+  const { t, locale, setLocale } = useTranslation()
+  return (
+    <>
+      <h1>{t('dashboard.title')}</h1>
+      <Button onClick={() => setLocale('en-US')}>{t('common.switchLang')}</Button>
+      {/* 带参数的插值：定义文案 "共 {count} 条" */}
+      <span>{t('common.totalCount', { count: 12 })}</span>
+    </>
+  )
+}
+```
+
+**新增 / 修改文案的步骤：**
+
+1. 在 `zh-CN.ts` 的对应分组下添加 / 修改 key（受 `Dict` 类型约束，结构即规范）；
+2. 在 `en-US.ts` 的**相同路径**补上对应英文；
+3. 页面中用 `t('your.new.key')` 引用。
+
+## 样式约定（Less，按页面分文件）
+
+- 每个页面**独占一个文件夹**，内部同时包含代码文件与样式文件：
+
+  ```
+  src/pages/Order/
+    Order.tsx     # 页面代码
+    Order.less    # 页面样式
+  ```
+
+- 页面根节点使用**唯一的作用域类**（如 `.order-page`、`.dashboard-page`、`.customer-page`），所有结构样式（`.page-header`、`.modal-form`、`.form-row` 等）都写在该页 `.less` 内，避免跨页面样式互相污染。
+- 只有真正跨页面通用的工具类保留在全局 `src/index.css` 中（目前仅 `.full-width`、`.text-muted`）。
+- `less` 已作为 devDependency 安装，Vite 原生编译 `.less`，无需额外配置。布局组件样式同理放在 `layouts/MainLayout.less`。
+
+## API 参考
+
+统一前缀 `/api/v1`。认证接口公开，其余均需在请求头携带 `Authorization: Bearer <accessToken>`。
+
+### 认证（公开）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/health` | 健康检查 |
-| GET | `/api/v1/users?page=1&size=10` | 用户列表 |
-| GET | `/api/v1/users/:id` | 用户详情 |
-| POST | `/api/v1/users` | 创建用户 |
-| PUT | `/api/v1/users/:id` | 更新用户 |
-| DELETE | `/api/v1/users/:id` | 删除用户 |
+| POST | `/api/v1/auth/register` | 一步注册租户 + 管理员账户 |
+| POST | `/api/v1/auth/login` | 登录，返回双令牌 |
+| POST | `/api/v1/auth/refresh` | 用刷新令牌换取新的访问令牌 |
+
+### 账户维护（任意登录用户）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/v1/auth/logout` | 登出 |
+| GET | `/api/v1/auth/me` | 获取当前用户 |
+| PUT | `/api/v1/auth/profile` | 修改个人信息 |
+| PUT | `/api/v1/auth/password` | 修改密码 |
+| GET | `/api/v1/dashboard` | 仪表盘统计 |
+
+### 业务接口（受角色限制）
+
+| 模块 | 路径 | 方法 | 权限 |
+|------|------|------|------|
+| 用户管理 | `/api/v1/users` | GET / POST | 管理员 |
+| 用户管理 | `/api/v1/users/:id` | GET / PUT / DELETE | 管理员 |
+| 仓库 | `/api/v1/warehouses` | GET / POST | 管理员 / 经理 |
+| 仓库 | `/api/v1/warehouses/:id` | GET / PUT / DELETE | 管理员 / 经理 |
+| 商品分类 | `/api/v1/categories` | GET / POST | 管理员 / 经理 |
+| 商品分类 | `/api/v1/categories/:id` | GET / PUT / DELETE | 管理员 / 经理 |
+| 库存 | `/api/v1/inventories/stock-in` | POST | 管理员 / 经理 |
+| 库存 | `/api/v1/inventories` | GET | 管理员 / 经理 |
+| 库存 | `/api/v1/inventories/history` | GET | 管理员 / 经理 |
+| 商品 | `/api/v1/products` | GET / POST | 管理员 / 经理 |
+| 商品 | `/api/v1/products/:id` | GET / PUT / DELETE | 管理员 / 经理 |
+| 订单 | `/api/v1/orders` | GET / POST | 管理员 / 经理 / 员工 |
+| 订单 | `/api/v1/orders/:id` | GET / DELETE | 管理员 / 经理 / 员工 |
+| 订单 | `/api/v1/orders/:id/status` | PUT | 管理员 / 经理 / 员工 |
+| 客户 | `/api/v1/customers` | GET / POST | 管理员 / 经理 |
+| 客户 | `/api/v1/customers/:id` | GET / PUT / DELETE | 管理员 / 经理 |
+| 供应商 | `/api/v1/suppliers` | GET / POST | 管理员 / 经理 |
+| 供应商 | `/api/v1/suppliers/:id` | GET / PUT / DELETE | 管理员 / 经理 |
+| 采购单 | `/api/v1/purchase-orders` | GET / POST | 管理员 / 经理 |
+| 采购单 | `/api/v1/purchase-orders/:id` | GET / DELETE | 管理员 / 经理 |
+| 采购单 | `/api/v1/purchase-orders/:id/confirm` | POST（确认入库） | 管理员 / 经理 |
+| 采购单 | `/api/v1/purchase-orders/:id/status` | PUT | 管理员 / 经理 |
 
 ### 统一响应格式
 
@@ -161,27 +311,26 @@ types/        全局类型定义
 }
 ```
 
-## 扩展指南
+## 配置说明
 
-### 新增一个后端模块（以「订单」为例）
+配置文件位于 `configs/config.yaml`，支持：
 
-1. **Model** — `internal/model/order.go`：定义 `Order` 结构体和请求/响应类型
-2. **Repository** — `internal/repository/order_repo.go`：实现 `OrderRepository` 接口
-3. **Service** — `internal/service/order_service.go`：实现业务逻辑
-4. **Handler** — `internal/handler/order_handler.go`：实现 HTTP 处理器
-5. **Router** — 在 `internal/router/router.go` 的 `registerRoutes` 中注入依赖并注册路由
+- `server.port` / `server.mode` — 服务端口 / 运行模式（`debug` | `release` | `test`）
+- `database.*` — 数据库配置（见下）
+- `jwt.secret` / `jwt.accessExp` / `jwt.refreshExp` — JWT 密钥与令牌有效期（小时）
+- `log.level` / `log.format` / `log.output` — 日志配置
 
-### 新增一个前端页面
+可通过 `-config` 参数指定自定义配置文件路径：
 
-1. 在 `web/src/pages/` 创建组件
-2. 在 `web/src/api/` 添加对应的 API 调用
-3. 在 `web/src/types/index.ts` 添加类型定义
-4. 在 `web/src/App.tsx` 添加 `<Route>`
-5. 在 `web/src/layouts/MainLayout.tsx` 的 `menuItems` 中添加菜单
+```bash
+./dist/server -config /path/to/config.yaml
+```
 
-### 数据库配置（MySQL / PostgreSQL）
+> ⚠️ **安全提醒**：`config.yaml` 中的 `jwt.secret` 默认是占位值，生产环境**务必修改**，或通过环境变量 `JWT_SECRET` 注入；同时请修改默认数据库密码。
 
-项目已集成 GORM，默认使用 MySQL，启动时自动建库（CREATE DATABASE IF NOT EXISTS）并自动迁移建表（AutoMigrate）。
+## 数据库配置（MySQL / PostgreSQL）
+
+项目已集成 GORM，默认使用 MySQL，启动时自动建库（`CREATE DATABASE IF NOT EXISTS`）并自动迁移建表（AutoMigrate）。
 
 `configs/config.yaml` 中的 `database` 段：
 
@@ -204,18 +353,28 @@ database:
 | `DB_USER` | user |
 | `DB_PASSWORD` | password |
 | `DB_NAME` | name |
+| `JWT_SECRET` | jwt.secret |
 
 - 若 `driver` 留空 / 设为 `none` / `memory`，则不使用数据库，自动回退到内存仓储（方便本地无 MySQL 直接跑）。
 - 密码中若含 `@` 等特殊字符，配置里**原样填写即可**；DSN 由代码按 go-sql-driver 规则拼接（不要手动做 URL 转义，否则会认证失败）。
 
 新增表：在 `internal/model/` 定义带 gorm 标签的结构体，并在 `internal/db/db.go` 的 `AutoMigrate` 中追加该模型即可，无需手写 SQL。
 
-## 配置说明
+## 扩展指南
 
-配置文件位于 `configs/config.yaml`，支持：
+### 新增一个后端模块（以「订单」为例）
 
-- `server.port` / `server.mode` — 服务端口 / 运行模式 (debug|release)
-- `database.driver` / `database.host` / `database.port` / `database.user` / `database.password` / `database.name` — 数据库配置（也可用 `DB_*` 环境变量覆盖）
-- `log.level` / `log.format` / `log.output` — 日志配置
+1. **Model** — `internal/model/order.go`：定义 `Order` 结构体和请求/响应类型
+2. **Repository** — `internal/repository/order_repo.go`：实现 `OrderRepository` 接口
+3. **Service** — `internal/service/order_service.go`：实现业务逻辑
+4. **Handler** — `internal/handler/order_handler.go`：实现 HTTP 处理器
+5. **Router** — 在 `internal/router/router.go` 的 `NewRouter` 注入依赖，并在 `registerRoutes` 中按角色注册路由
 
-可通过 `-config` 参数指定自定义配置文件路径。
+### 新增一个前端页面
+
+1. 在 `web/src/pages/<Name>/` 创建 `<Name>.tsx` + `<Name>.less`（根节点使用唯一作用域类 `.xxx-page`）
+2. 在 `web/src/api/` 添加对应的 API 调用（按模块分文件）
+3. 在 `web/src/types/index.ts` 添加类型定义
+4. 在 `web/src/App.tsx` 添加 `<Route>`
+5. 在 `web/src/layouts/MainLayout.tsx` 的 `menuItems` 中添加菜单（文案使用 `t('menu.xxx')`）
+6. 如涉及新增业务文案，按「国际化」章节在 `zh-CN.ts` / `en-US.ts` 中补充 key
