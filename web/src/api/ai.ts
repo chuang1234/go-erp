@@ -21,5 +21,5 @@ export interface ChatTurn {
 // history 为历史对话（最多最近 20 轮），用于维持多轮上下文（含持久化记录）。
 // 模型生成 SQL + 汇总可能较慢，单独把超时放宽到 2 分钟（全局仍为 15s）。
 export function askAI(question: string, history?: ChatTurn[]) {
-  return request.post<any, { data: NlqResult }>('/nlq', { question, history: history ?? [] }, { timeout: 120000 })
+  return request.post<any, { data: NlqResult }>('/nlq', { question, history: history ?? [] }, { timeout: 1200000 })
 }

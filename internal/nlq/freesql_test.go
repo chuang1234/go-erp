@@ -40,6 +40,21 @@ func TestValidateFreeSQL(t *testing.T) {
 					t.Fatalf("users 租户未注入: %q", final)
 				}
 			}},
+		{name: "合法：单查订单历史(order_histories)", sql: "SELECT oh.order_no, oh.op_type, oh.op_by_name, oh.created_at FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.op_type = 'cancel' ORDER BY oh.created_at DESC LIMIT 20",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "FROM order_histories oh") || !contains(final, "oh.tenant_id = 42") {
+					t.Fatalf("订单历史租户未注入: %q", final)
+				}
+				if !contains(final, "op_type = 'cancel'") {
+					t.Fatalf("过滤条件未保留: %q", final)
+				}
+			}},
+		{name: "合法：订单历史JOIN订单取客户", sql: "SELECT oh.order_no, oh.op_type, o.customer_name, oh.op_by_name FROM order_histories oh JOIN orders o ON o.id = oh.order_id AND o.tenant_id = __TID__ WHERE oh.tenant_id = __TID__ ORDER BY oh.created_at DESC",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "oh.tenant_id = 42") || !contains(final, "o.tenant_id = 42") {
+					t.Fatalf("订单历史/订单租户未注入: %q", final)
+				}
+			}},
 		{name: "合法：JOIN users 取操作员姓名", sql: "SELECT ih.change_type, p.sku, p.name, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC",
 			check: func(t *testing.T, final string, args []interface{}) {
 				if !contains(final, "p.tenant_id = 42") {
@@ -108,4 +123,34 @@ func contains(s, sub string) bool {
 		}
 		return false
 	})()
+}
+
+func TestParseSelfCheck(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"OK", ""},
+		{"ok，条件都是用户要求的", ""},
+		{"REMOVE: 多了未经询问的日期范围过滤 o.created_at >= ...", "多了未经询问的日期范围过滤 o.created_at >= ..."},
+		{"我认为 REMOVE: 应去掉状态限制", "应去掉状态限制"},
+		{"其它无关文字", ""},
+	}
+	for _, c := range cases {
+		if got := parseSelfCheck(c.raw); got != c.want {
+			t.Fatalf("parseSelfCheck(%q)=%q, want %q", c.raw, got, c.want)
+		}
+	}
+}
+
+func TestParseEmptyCheck(t *testing.T) {
+	if ok, _ := parseEmptyCheck("LOOSEN: 去掉日期窗口限制"); !ok {
+		t.Fatalf("期望 LOOSEN=true")
+	}
+	if ok, _ := parseEmptyCheck("NODATA"); ok {
+		t.Fatalf("期望 NODATA→false")
+	}
+	if ok, _ := parseEmptyCheck("其它文字"); ok {
+		t.Fatalf("期望其它→false")
+	}
 }

@@ -8,6 +8,7 @@ import Profile from '@/pages/Profile/Profile'
 import Warehouse from '@/pages/Warehouse/Warehouse'
 import Product from '@/pages/Product/Product'
 import Order from '@/pages/Order/Order'
+import OrderHistory from '@/pages/OrderHistory/OrderHistory'
 import Category from '@/pages/Category/Category'
 import Inventory from '@/pages/Inventory/Inventory'
 import Customer from '@/pages/Customer/Customer'
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="products" element={<Product />} />
         <Route path="inventories" element={<Inventory />} />
         <Route path="orders" element={<Order />} />
+        <Route path="order-history" element={<OrderHistory />} />
         <Route path="customers" element={<Customer />} />
         <Route path="suppliers" element={<Supplier />} />
         <Route path="purchases" element={<Purchase />} />

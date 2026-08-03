@@ -24,9 +24,12 @@ const SchemaDescription = `数据库（MySQL）主要表与字段说明（均已
 - purchase_orders（采购单主表）: order_no, supplier_id, supplier_name(快照), warehouse_id, status, total_amount, created_at
   * status 取值: pending(待入库) / completed(已入库) / cancelled(已取消)
 - purchase_order_items（采购单明细）: purchase_order_id, product_id, product_name(快照), quantity, unit_price, amount
+- order_histories（订单修改历史/审计流水）: order_id, order_no(订单号快照), op_type(操作类型), op_by(操作人ID), op_by_name(操作人名称快照), before(变更前JSON快照), after(变更后JSON快照), changes(变更明细JSON), remark(备注/原因), created_at
+  * op_type 取值: create(创建订单) / status_change(状态变更) / cancel(取消订单) / delete(删除订单) / update_remark(修改备注)
+  * before/after/changes 为 JSON 文本列，通常无需 SELECT；只有需要查看明细时才选取
 
 金额字段为 decimal；时间字段为 created_at 等 datetime。
 所有查询都已由系统自动限定当前租户（tenant_id = 当前登录租户），不会跨租户。`
 
 // schemaNote 简短提示，嵌入到路由/汇总 prompt。
-const schemaNote = "附：数据库主要表含 tenants/users/customers/suppliers/warehouses/categories/products/inventories/inventory_histories/orders/order_items/purchase_orders/purchase_order_items；所有数据按 tenant_id 隔离，金额用 decimal，订单状态含 paid/shipped/completed 等。"
+const schemaNote = "附：数据库主要表含 tenants/users/customers/suppliers/warehouses/categories/products/inventories/inventory_histories/orders/order_items/purchase_orders/purchase_order_items/order_histories；所有数据按 tenant_id 隔离，金额用 decimal，订单状态含 paid/shipped/completed 等。"

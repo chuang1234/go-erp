@@ -105,3 +105,19 @@ func (h *OrderHandler) Delete(c *gin.Context) {
 	}
 	response.OKWithMsg(c, "删除成功", nil)
 }
+
+// History 订单修改历史列表（可按订单/操作类型过滤）
+// GET /api/v1/order-history?page=1&size=10&orderId=&orderNo=&opType=
+func (h *OrderHandler) History(c *gin.Context) {
+	var query model.ListOrderHistoryQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
+		return
+	}
+	list, total, err := h.svc.ListHistory(c, &query)
+	if err != nil {
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OKPage(c, list, total, query.Page, query.Size)
+}

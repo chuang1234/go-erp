@@ -5,6 +5,8 @@ import type {
   UpdateOrderStatusRequest,
   ListQuery,
   PageResult,
+  OrderHistory,
+  ListOrderHistoryQuery,
 } from '@/types'
 
 // 订单列表（管理员 / 经理 / 员工）
@@ -26,4 +28,9 @@ export function updateOrderStatus(id: number, data: UpdateOrderStatusRequest) {
 
 export function deleteOrder(id: number) {
   return request.delete<any, { data: null }>(`/orders/${id}`)
+}
+
+// 订单修改历史（审计日志，可按订单/操作类型过滤，管理员 / 经理 / 员工可见）
+export function getOrderHistory(params: ListOrderHistoryQuery) {
+  return request.get<any, { data: PageResult<OrderHistory> }>('/order-history', { params })
 }

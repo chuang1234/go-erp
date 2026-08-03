@@ -32,6 +32,7 @@ var allowedTables = map[string]bool{
 	"purchase_orders":      true,
 	"purchase_order_items": true,
 	"product_warehouses":   true,
+	"order_histories":      true,
 	"users":                true,
 }
 
@@ -50,6 +51,7 @@ var tenantTables = map[string]bool{
 	"order_items":          true,
 	"purchase_orders":      true,
 	"purchase_order_items": true,
+	"order_histories":      true,
 	"users":                true,
 }
 
@@ -63,7 +65,30 @@ var (
 	// multiStmtRe 捕获「) 后紧跟新的 SELECT/WITH」——即多条语句或派生表/CTE 的残缺写法。
 	// 合法子查询（如 WHERE x IN (SELECT ...) 或 SELECT (SELECT ...) AS c）中 ) 后不是 SELECT，故不会误判。
 	multiStmtRe = regexp.MustCompile("(?i)\\)\\s*(SELECT|WITH)\\b")
+	// dateFilterRe 检测 SQL 是否含日期/时间过滤（此类过滤最容易被模型「多加」导致无结果），用于触发合理性自检。
+	dateFilterRe = regexp.MustCompile("(?i)(DATE_FORMAT|CURDATE|NOW\\s*\\(|INTERVAL|DATE_SUB|DATE_ADD|BETWEEN)")
 )
+
+// parseSelfCheck 解析「复核员」回复：OK→""（通过）；REMOVE: ...→多余条件说明；其它→""（保守视为通过，不阻断）。
+func parseSelfCheck(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(strings.ToUpper(raw), "OK") {
+		return ""
+	}
+	if idx := strings.Index(raw, "REMOVE:"); idx >= 0 {
+		return strings.TrimSpace(raw[idx+len("REMOVE:"):])
+	}
+	return ""
+}
+
+// parseEmptyCheck 解析「无数据自检」回复：LOOSEN: ...→(true, 说明)；其它→(false,"")。
+func parseEmptyCheck(raw string) (bool, string) {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(strings.ToUpper(raw), "LOOSEN:") {
+		return true, strings.TrimSpace(raw[len("LOOSEN:"):])
+	}
+	return false, ""
+}
 
 // sqlSystemPrompt 给模型生成 SQL 的系统提示，内含完整中文 schema 与硬性安全规则。
 const sqlSystemPrompt = `你是一个 ERP 数据分析助手，负责把用户的中文问题转换为一条安全的 MySQL 只读查询 SQL。
@@ -73,11 +98,12 @@ const sqlSystemPrompt = `你是一个 ERP 数据分析助手，负责把用户�
 
 硬性要求（违反任一条都视为无效）：
 1. 只输出【一条】普通 SELECT 语句。本系统使用 MySQL 5.7，【不支持 CTE（WITH 子句）】，也禁止派生表（FROM (SELECT ...) 别名）、禁止多条语句（用分号分隔或连续出现多个 SELECT）。所有多表统计必须用 JOIN 在【同一条】SELECT 内完成。禁止 INSERT/UPDATE/DELETE/DDL，禁止在语句中使用 ? 占位符。
-2. 只能查询以下真实存在的表：products, customers, suppliers, warehouses, categories, inventories, inventory_histories, orders, order_items, purchase_orders, purchase_order_items, product_warehouses, users。其中 users（用户/员工）只允许在租户隔离前提下做「有限查询」：只能选取非敏感列（如 id, name, username, email, phone, role, status），禁止选取 password 等敏感列；禁止查询 tenants 表。特别注意：本系统【没有 sales 表】；销售/订单数据来自 orders（订单主表，含 status/created_at/total_amount）与 order_items（订单明细，含 order_id/product_id/quantity），要统计销量请 orders JOIN order_items JOIN products，不要凭空造表。
+2. 只能查询以下真实存在的表：products, customers, suppliers, warehouses, categories, inventories, inventory_histories, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users。其中 users（用户/员工）只允许在租户隔离前提下做「有限查询」：只能选取非敏感列（如 id, name, username, email, phone, role, status），禁止选取 password 等敏感列；禁止查询 tenants 表。特别注意：本系统【没有 sales 表】；销售/订单数据来自 orders（订单主表，含 status/created_at/total_amount）与 order_items（订单明细，含 order_id/product_id/quantity），要统计销量请 orders JOIN order_items JOIN products，不要凭空造表。
 3. 禁止 SELECT *，必须显式列出需要的列；禁止查询 password、token、secret 等敏感列（users 表尤其禁止 password）。
 4. 多租户隔离：每张带 tenant_id 的表都必须写 'tenant_id = __TID__'（哨兵标记，不要写具体数字、不要加引号、不要写成其他列）。查询至少关联一张带 tenant_id 的表（可经 product_warehouses 关联到 products/warehouses）。
 5. 不要在 tenant_id 上写任何具体数字或变量。
-6. 输出只能是 SQL 本身（可放在 sql 代码块中，可选），不要任何解释文字。
+6. 不要添加用户问题中【并未要求】的过滤条件：如果用户没指定时间，就不要加 created_at / 日期范围（DATE_FORMAT / CURDATE / INTERVAL 等）；如果用户没限制状态，就不要加 status 过滤；不要自行限定地区 / 客户 / 仓库等。只保留问题明确或隐含要求的过滤（例如问"销售额"时，通常隐含只计 paid/shipped/completed 这类已成交状态——这属于合理隐含，可保留）。
+7. 输出只能是 SQL 本身（可放在 sql 代码块中，可选），不要任何解释文字。
 
 以下是可以回答的示例（请模仿这种写法）：
 用户：本月销售额是多少？
@@ -95,6 +121,12 @@ SELECT COUNT(*) AS sku_count FROM products WHERE tenant_id = __TID__
 用户：笔记本的库存变动是谁操作的？
 SELECT ih.change_type, p.sku, p.name, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC
 
+用户：某订单（订单号如 SO2024XXXX）的修改记录有哪些？
+SELECT oh.order_no, oh.op_type, oh.op_by_name, oh.remark, oh.created_at FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'SO2024XXXX' ORDER BY oh.created_at DESC
+
+用户：最近被取消的订单是谁操作的？
+SELECT oh.order_no, oh.op_by_name, oh.remark, oh.created_at FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.op_type = 'cancel' ORDER BY oh.created_at DESC LIMIT 20
+
 用户：Top 10 销量最高的商品（本月）
 SELECT p.sku, p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.tenant_id = __TID__ AND p.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01') GROUP BY p.id, p.sku, p.name ORDER BY total_sales_quantity DESC LIMIT 10
 
@@ -104,7 +136,7 @@ SELECT p.sku, p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOI
 
 // GenerateSQL 让模型根据表模型生成 SQL（温度 0 以求稳定）。history 提供多轮上下文。
 func (s *Service) GenerateSQL(ctx context.Context, question string, history []ChatTurn) (string, error) {
-	raw, err := s.ollama.Chat(ctx, sqlSystemPrompt, turnsToMessages(history), question, 0)
+	raw, err := s.ollama.Chat(ctx, "genSQL", sqlSystemPrompt, turnsToMessages(history), question, 0)
 	if err != nil {
 		return "", err
 	}
@@ -114,10 +146,10 @@ func (s *Service) GenerateSQL(ctx context.Context, question string, history []Ch
 // correctSQL 当生成的 SQL 未通过安全校验时，把原始问题、错误原因与错误 SQL 反馈给模型，
 // 请其修正后重新输出一条合规 SQL（温度 0 以求稳定）。history 提供多轮上下文。
 func (s *Service) correctSQL(ctx context.Context, question, badSQL, errMsg string, history []ChatTurn) (string, error) {
-	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（禁止 CTE/派生表/多条语句；只能使用真实表 products, customers, suppliers, warehouses, categories, inventories, inventory_histories, orders, order_items, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。",
+	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（禁止 CTE/派生表/多条语句；只能使用真实表 products, customers, suppliers, warehouses, categories, inventories, inventory_histories, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。",
 		question, errMsg, badSQL)
 	msgs := append(turnsToMessages(history), ollamaMessage{Role: "assistant", Content: badSQL})
-	raw, err := s.ollama.Chat(ctx, sqlSystemPrompt, msgs, correction, 0)
+	raw, err := s.ollama.Chat(ctx, "correctSQL", sqlSystemPrompt, msgs, correction, 0)
 	if err != nil {
 		return "", err
 	}

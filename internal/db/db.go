@@ -65,6 +65,7 @@ func Init(cfg *config.DatabaseConfig) (*gorm.DB, error) {
 		&model.InventoryHistory{},
 		&model.Order{},
 		&model.OrderItem{},
+		&model.OrderHistory{},
 		&model.Supplier{},
 		&model.PurchaseOrder{},
 		&model.PurchaseOrderItem{},

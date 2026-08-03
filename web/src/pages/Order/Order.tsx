@@ -16,7 +16,7 @@ import {
   Descriptions,
   Divider,
 } from 'antd'
-import { PlusOutlined, ReloadOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons'
+import { PlusOutlined, ReloadOutlined, DeleteOutlined, EyeOutlined, HistoryOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
   getOrderList,
@@ -27,12 +27,23 @@ import {
   getProductList,
   getWarehouseList,
   getCustomerList,
+  getOrderHistory,
 } from '@/api'
-import type { Order, Product, Warehouse, Customer, CreateOrderRequest, OrderItemInput, ListQuery } from '@/types'
-import { SALES_REGIONS } from '@/types'
+import type { Order, Product, Warehouse, Customer, CreateOrderRequest, OrderItemInput, ListQuery, OrderHistory } from '@/types'
+import { SALES_REGIONS, ORDER_OP_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
 import './Order.less'
+
+// 历史快照/变更明细 JSON 格式化（美化显示，失败则原样返回）
+function formatHistoryJSON(s: string): string {
+  if (!s) return '-'
+  try {
+    return JSON.stringify(JSON.parse(s), null, 2)
+  } catch {
+    return s
+  }
+}
 
 const STATUS_LABEL: Record<string, string> = {
   pending: 'order.statusPending',
@@ -85,6 +96,10 @@ export default function Order() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [detail, setDetail] = useState<Order | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
+  const [history, setHistory] = useState<OrderHistory[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyOrderNo, setHistoryOrderNo] = useState('')
   const [form] = Form.useForm()
 
   const loadData = useCallback(async () => {
@@ -168,6 +183,20 @@ export default function Order() {
     }
   }
 
+  const openHistory = async (order: Order) => {
+    setHistoryOrderNo(order.orderNo)
+    setHistoryOpen(true)
+    setHistoryLoading(true)
+    try {
+      const res = await getOrderHistory({ orderId: order.id, page: 1, size: 20 })
+      setHistory(res.data.list || [])
+    } catch {
+      // 拦截器已处理
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
+
   const changeStatus = async (order: Order, status: string) => {
     try {
       await updateOrderStatus(order.id, { status })
@@ -232,6 +261,9 @@ export default function Order() {
           <Space size="small" wrap>
             <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => openDetail(r.id)}>
               {t('common.detail')}
+            </Button>
+            <Button type="link" size="small" icon={<HistoryOutlined />} onClick={() => openHistory(r)}>
+              {t('order.history.viewHistory')}
             </Button>
             {actions.map((a) =>
               a.danger ? (
@@ -409,6 +441,64 @@ export default function Order() {
             />
           </>
         )}
+      </Drawer>
+
+      <Drawer
+        title={`${t('order.history.title')} · ${historyOrderNo}`}
+        width={560}
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+      >
+        <Table
+          rowKey="id"
+          size="small"
+          loading={historyLoading}
+          pagination={false}
+          locale={{ emptyText: t('order.history.empty') }}
+          columns={[
+            {
+              title: t('order.history.opType'),
+              dataIndex: 'opType',
+              width: 110,
+              render: (v: string) => {
+                const l = ORDER_OP_LABEL[v]
+                return <Tag color={l ? l.color : undefined}>{l ? t(l.text) : v}</Tag>
+              },
+            },
+            { title: t('order.history.opBy'), dataIndex: 'opByName', width: 100, render: (v: string) => v || '-' },
+            {
+              title: t('order.history.createdAt'),
+              dataIndex: 'createdAt',
+              width: 150,
+              render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
+            },
+          ]}
+          dataSource={history}
+          expandable={{
+            expandedRowRender: (h) => (
+              <div className="order-history-detail">
+                <div className="oh-field">
+                  <span className="oh-label">{t('order.history.changes')}</span>
+                  <pre className="oh-json">{formatHistoryJSON(h.changes)}</pre>
+                </div>
+                <div className="oh-field">
+                  <span className="oh-label">{t('order.history.before')}</span>
+                  <pre className="oh-json">{formatHistoryJSON(h.before)}</pre>
+                </div>
+                <div className="oh-field">
+                  <span className="oh-label">{t('order.history.after')}</span>
+                  <pre className="oh-json">{formatHistoryJSON(h.after)}</pre>
+                </div>
+                {h.remark ? (
+                  <div className="oh-field">
+                    <span className="oh-label">{t('order.history.remark')}</span>
+                    <span>{h.remark}</span>
+                  </div>
+                ) : null}
+              </div>
+            ),
+          }}
+        />
       </Drawer>
     </div>
   )

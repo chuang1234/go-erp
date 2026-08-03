@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -12,6 +13,7 @@ import (
 	"whalecloud/go-webapp/internal/context"
 	"whalecloud/go-webapp/internal/model"
 	"whalecloud/go-webapp/internal/repository"
+	"whalecloud/go-webapp/pkg/logger"
 )
 
 // OrderService 订单业务逻辑（按租户隔离，创建时快照商品价格，库存随状态机流转）
@@ -131,6 +133,9 @@ func (s *OrderService) Create(c *gin.Context, req *model.CreateOrderRequest) (*m
 		return nil, err
 	}
 
+	// 写入订单创建历史（订单 ID 由 GORM 回填）
+	s.recordHistory(c, order, model.OrderOpCreate, "", toJSON(order), "", "")
+
 	// 重新加载（带明细）
 	return s.orderRepo.GetByID(c, order.ID)
 }
@@ -150,13 +155,14 @@ func (s *OrderService) GetByID(c *gin.Context, id int64) (*model.Order, error) {
 // 所有库存变动与状态更新在同一个事务中完成，保证库存数字可信。
 //
 // 流转与库存联动：
-//   pending  → paid        预留（可用→锁定）
-//   pending  → cancelled   无库存变动
-//   paid     → shipped     发货出库（锁定→实物离库）
-//   paid     → cancelled   释放预留（锁定→可用）
-//   shipped  → completed   无库存变动
-//   shipped  → returned    退货回补（可用+）
-//   completed→ returned    退货回补（可用+）
+//
+//	pending  → paid        预留（可用→锁定）
+//	pending  → cancelled   无库存变动
+//	paid     → shipped     发货出库（锁定→实物离库）
+//	paid     → cancelled   释放预留（锁定→可用）
+//	shipped  → completed   无库存变动
+//	shipped  → returned    退货回补（可用+）
+//	completed→ returned    退货回补（可用+）
 func (s *OrderService) UpdateStatus(c *gin.Context, id int64, status string) (*model.Order, error) {
 	o, err := s.orderRepo.GetByID(c, id)
 	if err != nil {
@@ -196,6 +202,15 @@ func (s *OrderService) UpdateStatus(c *gin.Context, id int64, status string) (*m
 	if invErr != nil {
 		return nil, invErr
 	}
+
+	// 写入状态变更历史（o.Status 为变更前状态，status 为新状态）
+	before := toJSON(map[string]string{"status": o.Status})
+	after := toJSON(map[string]string{"status": status})
+	changes := toJSON(map[string]interface{}{
+		"status": map[string]string{"from": o.Status, "to": status},
+	})
+	s.recordHistory(c, o, model.OrderOpStatusChange, before, after, changes, "")
+
 	return s.orderRepo.GetByID(c, id)
 }
 
@@ -207,12 +222,57 @@ func (s *OrderService) Delete(c *gin.Context, id int64) error {
 	if o == nil {
 		return errors.New("订单不存在")
 	}
-	return s.orderRepo.Delete(c, id)
+	if err := s.orderRepo.Delete(c, id); err != nil {
+		return err
+	}
+	// 写入删除历史（历史表独立于订单主表，软删后记录仍保留）
+	s.recordHistory(c, o, model.OrderOpDelete, toJSON(o), "", "", "")
+	return nil
 }
 
 func (s *OrderService) List(c *gin.Context, query *model.ListQuery) ([]model.Order, int64, error) {
 	page, size := query.Paginate()
 	return s.orderRepo.List(c, page, size)
+}
+
+// recordHistory 写入一条订单修改历史（失败仅告警，不影响主流程）。
+func (s *OrderService) recordHistory(c *gin.Context, o *model.Order, opType, before, after, changes, remark string) {
+	opBy, opByName := int64(0), ""
+	if cur, ok := context.GetCurrentUser(c); ok && cur != nil {
+		opBy = cur.UserID
+		opByName = cur.Username
+	}
+	h := &model.OrderHistory{
+		TenantID:  o.TenantID,
+		OrderID:   o.ID,
+		OrderNo:   o.OrderNo,
+		OpType:    opType,
+		OpBy:      opBy,
+		OpByName:  opByName,
+		Before:    before,
+		After:     after,
+		Changes:   changes,
+		Remark:    remark,
+		CreatedAt: time.Now(),
+	}
+	if err := s.orderRepo.CreateHistory(c, h); err != nil {
+		logger.Warn("写入订单历史失败: %v", err)
+	}
+}
+
+// toJSON 将任意值序列化为 JSON 字符串（用于历史快照/变更明细）。
+func toJSON(v interface{}) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// ListHistory 订单修改历史列表（可按订单/操作类型过滤，按租户隔离）
+func (s *OrderService) ListHistory(c *gin.Context, q *model.ListOrderHistoryQuery) ([]model.OrderHistory, int64, error) {
+	page, size := q.Paginate()
+	return s.orderRepo.ListHistory(c, page, size, q.OrderID, q.OrderNo, q.OpType)
 }
 
 // generateOrderNo 生成订单号：NO + 日期时间 + 随机后缀（租户内基本唯一）

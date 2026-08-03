@@ -18,6 +18,7 @@ import {
   SolutionOutlined,
   InboxOutlined,
   RobotOutlined,
+  HistoryOutlined,
 } from '@ant-design/icons'
 import { useAuth } from '@/store/AuthContext'
 import { useTranslation } from '@/i18n'
@@ -45,6 +46,7 @@ export default function MainLayout() {
     { key: '/products', icon: <AppstoreOutlined />, label: t('menu.products') },
     { key: '/inventories', icon: <DatabaseOutlined />, label: t('menu.inventories') },
     { key: '/orders', icon: <ProfileOutlined />, label: t('menu.orders') },
+    { key: '/order-history', icon: <HistoryOutlined />, label: t('menu.orderHistory') },
     { key: '/customers', icon: <TeamOutlined />, label: t('menu.customers') },
     { key: '/suppliers', icon: <SolutionOutlined />, label: t('menu.suppliers') },
     { key: '/purchases', icon: <InboxOutlined />, label: t('menu.purchases') },

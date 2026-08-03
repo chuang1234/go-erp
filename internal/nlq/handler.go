@@ -2,8 +2,10 @@ package nlq
 
 import (
 	"strings"
+	"time"
 
 	"whalecloud/go-webapp/internal/context"
+	"whalecloud/go-webapp/pkg/logger"
 	"whalecloud/go-webapp/pkg/response"
 
 	"github.com/gin-gonic/gin"
@@ -34,10 +36,15 @@ func (h *Handler) Ask(c *gin.Context) {
 	}
 
 	tenantID := context.TenantID(c)
+	logger.Info("[AI] 收到问数请求 tenant=%d history=%d question=%q", tenantID, len(req.History), question)
+	start := time.Now()
 	result, err := h.svc.Ask(c, tenantID, question, req.History)
 	if err != nil {
+		logger.Error("[AI] 问数处理失败 (耗时 %s): %v", time.Since(start), err)
 		response.Fail(c, response.CodeInternalErr, err.Error())
 		return
 	}
+	logger.Info("[AI] 问数处理完成 (耗时 %s) template=%s note=%s answer=%s",
+		time.Since(start), result.TemplateID, result.Note, result.Answer)
 	response.OK(c, result)
 }

@@ -20,6 +20,10 @@ type OrderRepository interface {
 	UpdateStatusTx(c *gin.Context, tx *gorm.DB, id int64, status string) error
 	Delete(c *gin.Context, id int64) error
 	List(c *gin.Context, page, size int) ([]model.Order, int64, error)
+	// CreateHistory 写入一条订单修改历史
+	CreateHistory(c *gin.Context, h *model.OrderHistory) error
+	// ListHistory 订单修改历史列表（可按订单/操作类型过滤）
+	ListHistory(c *gin.Context, page, size int, orderID int64, orderNo, opType string) ([]model.OrderHistory, int64, error)
 }
 
 type orderRepositoryDB struct {
@@ -108,6 +112,36 @@ func (r *orderRepositoryDB) List(c *gin.Context, page, size int) ([]model.Order,
 	}
 	if err := r.db.WithContext(c).Where("tenant_id = ?", context.TenantID(c)).
 		Preload("Items").Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
+// CreateHistory 写入一条订单修改历史（独立表，不受订单软删影响）
+func (r *orderRepositoryDB) CreateHistory(c *gin.Context, h *model.OrderHistory) error {
+	return r.db.WithContext(c).Create(h).Error
+}
+
+// ListHistory 订单修改历史列表（按租户隔离，可按订单 ID / 订单号 / 操作类型过滤）
+func (r *orderRepositoryDB) ListHistory(c *gin.Context, page, size int, orderID int64, orderNo, opType string) ([]model.OrderHistory, int64, error) {
+	var (
+		list  []model.OrderHistory
+		total int64
+	)
+	q := r.db.WithContext(c).Model(&model.OrderHistory{}).Where("tenant_id = ?", context.TenantID(c))
+	if orderID > 0 {
+		q = q.Where("order_id = ?", orderID)
+	}
+	if orderNo != "" {
+		q = q.Where("order_no = ?", orderNo)
+	}
+	if opType != "" {
+		q = q.Where("op_type = ?", opType)
+	}
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if err := q.Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil

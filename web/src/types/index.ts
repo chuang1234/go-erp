@@ -314,6 +314,37 @@ export interface UpdateOrderStatusRequest {
   status: string
 }
 
+// ---------- 订单修改历史 ----------
+export interface OrderHistory {
+  id: number
+  tenantId: number
+  orderId: number
+  orderNo: string
+  opType: string // create | status_change | cancel | delete | update_remark
+  opBy: number
+  opByName: string
+  before: string // 变更前快照(JSON)
+  after: string // 变更后快照(JSON)
+  changes: string // 变更明细(JSON)
+  remark: string
+  createdAt: string
+}
+
+export interface ListOrderHistoryQuery extends ListQuery {
+  orderId?: number
+  orderNo?: string
+  opType?: string
+}
+
+// 订单操作类型：text 为 i18n key（由 t() 翻译），color 为 antd Tag 颜色
+export const ORDER_OP_LABEL: Record<string, { text: string; color: string }> = {
+  create: { text: 'order.history.opCreate', color: 'green' },
+  status_change: { text: 'order.history.opStatusChange', color: 'blue' },
+  cancel: { text: 'order.history.opCancel', color: 'red' },
+  delete: { text: 'order.history.opDelete', color: 'volcano' },
+  update_remark: { text: 'order.history.opUpdateRemark', color: 'default' },
+}
+
 // 销售区域选项（与后端 model.SalesRegionsAll 保持一致）
 export const SALES_REGIONS = ['华北', '东北', '华东', '华中', '华南', '西南', '西北']
 

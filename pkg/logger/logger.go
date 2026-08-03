@@ -3,6 +3,9 @@ package logger
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -45,8 +48,13 @@ func (l *Logger) log(level, color, format string, args ...interface{}) {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
-	fmt.Fprintf(os.Stdout, "%s[%s]%s %s\n",
-		color, time.Now().Format("2006-01-02 15:04:05"), colorReset, msg)
+	// 调用位置：跳过本方法(log)与包级包装函数(Info/Warn/Error/Debug)，取用户实际调用点
+	loc := ""
+	if _, file, line, ok := runtime.Caller(2); ok {
+		loc = filepath.Base(file) + ":" + strconv.Itoa(line)
+	}
+	fmt.Fprintf(os.Stdout, "%s[%s]%s [%s] %s\n",
+		color, time.Now().Format("2006-01-02 15:04:05"), colorReset, loc, msg)
 }
 
 // Debug 调试日志

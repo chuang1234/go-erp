@@ -198,6 +198,13 @@ func registerRoutes(
 			orders.DELETE("/:id", orderHandler.Delete)
 		}
 
+		// 订单修改历史（审计日志）：管理员 / 经理 / 员工
+		orderHistory := protected.Group("/order-history")
+		orderHistory.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager, model.RoleStaff))
+		{
+			orderHistory.GET("", orderHandler.History)
+		}
+
 		// 客户：管理员 / 经理
 		customers := protected.Group("/customers")
 		customers.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
