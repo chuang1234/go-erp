@@ -42,34 +42,34 @@ func CanTransitionOrder(from, to string) bool {
 
 // Order 订单（主表）
 type Order struct {
-	ID            int64      `json:"id" gorm:"primaryKey;autoIncrement"`
-	TenantID      int64      `json:"tenantId" gorm:"index;not null"`
-	OrderNo       string     `json:"orderNo" gorm:"size:50;not null;uniqueIndex:idx_tenant_orderno"` // 租户内唯一
-	WarehouseID   int64      `json:"warehouseId" gorm:"index;not null;default:0"`                    // 发货仓库
-	Region        string     `json:"region" gorm:"size:50"`                                          // 销售区域
-	CustomerID    int64      `json:"customerId" gorm:"index;not null;default:0"`                    // 关联客户
-	CustomerName  string     `json:"customerName" gorm:"size:100"`                                  // 下单时客户名快照
-	CustomerPhone string     `json:"customerPhone" gorm:"size:20"`                                  // 下单时客户电话快照
-	Status        string     `json:"status" gorm:"size:20;not null;default:'pending'"`
-	TotalAmount   float64    `json:"totalAmount" gorm:"type:decimal(12,2);default:0"`
-	Remark        string     `json:"remark" gorm:"size:500"`
-	CreatedBy     int64      `json:"createdBy"`
+	ID            int64          `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
+	TenantID      int64          `json:"tenantId" gorm:"index;not null;comment:租户ID(多租户隔离)"`
+	OrderNo       string         `json:"orderNo" gorm:"size:50;not null;uniqueIndex:idx_tenant_orderno;comment:订单号(租户内唯一)"`
+	WarehouseID   int64          `json:"warehouseId" gorm:"index;not null;default:0;comment:发货仓库ID"`
+	Region        string         `json:"region" gorm:"size:50;comment:销售区域"`
+	CustomerID    int64          `json:"customerId" gorm:"index;not null;default:0;comment:关联客户ID"`
+	CustomerName  string         `json:"customerName" gorm:"size:100;comment:下单时客户名快照"`
+	CustomerPhone string         `json:"customerPhone" gorm:"size:20;comment:下单时客户电话快照"`
+	Status        string         `json:"status" gorm:"size:20;not null;default:'pending';comment:订单状态:pending/paid/shipped/completed/cancelled/returned"`
+	TotalAmount   float64        `json:"totalAmount" gorm:"type:decimal(12,2);default:0;comment:订单总金额"`
+	Remark        string         `json:"remark" gorm:"size:500;comment:备注"`
+	CreatedBy     int64          `json:"createdBy"`
 	CreatedAt     time.Time      `json:"createdAt"`
 	UpdatedAt     time.Time      `json:"updatedAt"`
-	DeletedAt     gorm.DeletedAt `json:"-" gorm:"index"`
+	DeletedAt     gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 	Items         []OrderItem    `json:"items" gorm:"foreignKey:OrderID;constraint:OnDelete:CASCADE"`
 }
 
 // OrderItem 订单明细（快照商品价格）
 type OrderItem struct {
-	ID          int64     `json:"id" gorm:"primaryKey;autoIncrement"`
-	TenantID    int64     `json:"tenantId" gorm:"index"`
-	OrderID     int64     `json:"orderId" gorm:"index"`
-	ProductID   int64     `json:"productId" gorm:"index"`
-	ProductName string    `json:"productName" gorm:"size:100"` // 下单时商品名快照
+	ID          int64     `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
+	TenantID    int64     `json:"tenantId" gorm:"index;comment:租户ID(多租户隔离)"`
+	OrderID     int64     `json:"orderId" gorm:"index;comment:订单ID"`
+	ProductID   int64     `json:"productId" gorm:"index;comment:商品ID"`
+	ProductName string    `json:"productName" gorm:"size:100;comment:下单时商品名快照"`
 	Quantity    int64     `json:"quantity"`
-	UnitPrice   float64   `json:"unitPrice" gorm:"type:decimal(12,2);default:0"` // 下单时单价快照
-	Amount      float64   `json:"amount" gorm:"type:decimal(12,2);default:0"`
+	UnitPrice   float64   `json:"unitPrice" gorm:"type:decimal(12,2);default:0;comment:下单时单价快照"`
+	Amount      float64   `json:"amount" gorm:"type:decimal(12,2);default:0;comment:明细金额"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
@@ -81,11 +81,11 @@ type OrderItemInput struct {
 
 // CreateOrderRequest 创建订单请求
 type CreateOrderRequest struct {
-	WarehouseID  int64            `json:"warehouseId" binding:"required"` // 发货仓库（必须）
-	Region       string           `json:"region" binding:"required"`      // 销售区域（必须）
-	CustomerID   int64            `json:"customerId" binding:"required"`  // 关联客户（必须）
-	Remark       string           `json:"remark"`
-	Items        []OrderItemInput `json:"items" binding:"required,min=1"`
+	WarehouseID int64            `json:"warehouseId" binding:"required"` // 发货仓库（必须）
+	Region      string           `json:"region" binding:"required"`      // 销售区域（必须）
+	CustomerID  int64            `json:"customerId" binding:"required"`  // 关联客户（必须）
+	Remark      string           `json:"remark"`
+	Items       []OrderItemInput `json:"items" binding:"required,min=1"`
 }
 
 // UpdateOrderStatusRequest 更新订单状态

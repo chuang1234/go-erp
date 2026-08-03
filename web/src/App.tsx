@@ -13,6 +13,7 @@ import Inventory from '@/pages/Inventory/Inventory'
 import Customer from '@/pages/Customer/Customer'
 import Supplier from '@/pages/Supplier/Supplier'
 import Purchase from '@/pages/Purchase/Purchase'
+import AIChat from '@/pages/AIChat/AIChat'
 
 export default function App() {
   return (
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="customers" element={<Customer />} />
         <Route path="suppliers" element={<Supplier />} />
         <Route path="purchases" element={<Purchase />} />
+        <Route path="ai" element={<AIChat />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
     </Routes>

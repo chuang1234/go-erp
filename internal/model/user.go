@@ -16,18 +16,18 @@ const (
 // User ERP 认证用户模型（同时承担“员工/账号”职责）
 // 密码字段 json:"-" 确保它永远不会被序列化返回给前端。
 type User struct {
-	ID        int64     `json:"id" gorm:"primaryKey;autoIncrement"`
-	TenantID  int64     `json:"tenantId" gorm:"index;not null;default:0"`
-	Username  string    `json:"username" gorm:"size:50;uniqueIndex"` // 全局唯一登录名
-	Password  string    `json:"-" gorm:"size:100"`                                       // bcrypt 哈希，不返回
-	Name      string    `json:"name" gorm:"size:100;not null"`
-	Email     string    `json:"email" gorm:"size:200;uniqueIndex"` // 全局唯一
-	Phone     string    `json:"phone" gorm:"size:20"`
-	Role      string    `json:"role" gorm:"size:20;not null;default:'staff'"`
-	Status    int            `json:"status" gorm:"default:1"` // 1:启用 0:禁用
+	ID        int64          `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
+	TenantID  int64          `json:"tenantId" gorm:"index;not null;default:0;comment:租户ID(多租户隔离)"`
+	Username  string         `json:"username" gorm:"size:50;uniqueIndex;comment:登录名(全局唯一)"`
+	Password  string         `json:"-" gorm:"size:100;comment:bcrypt密码哈希(不返回)"`
+	Name      string         `json:"name" gorm:"size:100;not null;comment:姓名"`
+	Email     string         `json:"email" gorm:"size:200;uniqueIndex;comment:邮箱(全局唯一)"`
+	Phone     string         `json:"phone" gorm:"size:20;comment:电话"`
+	Role      string         `json:"role" gorm:"size:20;not null;default:'staff';comment:角色:admin/manager/staff"`
+	Status    int            `json:"status" gorm:"default:1;comment:状态:1启用0禁用"`
 	CreatedAt time.Time      `json:"createdAt"`
 	UpdatedAt time.Time      `json:"updatedAt"`
-	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
+	DeletedAt gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 }
 
 // SafeUser 对外暴露的用户信息（不含密码）。

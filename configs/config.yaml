@@ -26,3 +26,20 @@ log:
   level: info  # debug | info | warn | error
   format: console  # console | json
   output: stdout  # stdout | file
+
+# 本地大模型（Ollama）配置：用于「智能问数 / NLQ」
+# 需自行部署 Ollama 并拉取模型，例如：
+#   ollama serve
+#   ollama pull qwen2.5:7b
+ollama:
+  enabled: true                       # 是否启用 Ollama 调用
+  baseURL: "http://localhost:11434"   # Ollama HTTP API 地址
+  model: "qwen2.5:14b"                 # 模型名（7B 可做汇总；复杂 SQL 建议 14B+）
+  timeoutSec: 120                     # 单次请求超时（秒），AI 问数较慢，放宽到 2 分钟
+
+# 智能问数（自然语言 → 模板 SQL / 自由 SQL → 分析）配置
+nlq:
+  enabled: true          # 是否开放 POST /api/v1/nlq
+  maxRows: 200           # 单次查询结果截断行数（防大结果集）
+  allowFreeSQL: true     # 模板未命中时，允许模型自由生成 SQL 并执行（阶段2）；false 则仅用模板
+  useTemplates: false     # 是否启用查询模板路由；false 则跳过模板，直接走自由 SQL

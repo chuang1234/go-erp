@@ -8,6 +8,7 @@ import (
 	"whalecloud/go-webapp/internal/handler"
 	"whalecloud/go-webapp/internal/middleware"
 	"whalecloud/go-webapp/internal/model"
+	"whalecloud/go-webapp/internal/nlq"
 	"whalecloud/go-webapp/internal/repository"
 	"whalecloud/go-webapp/internal/service"
 	"whalecloud/go-webapp/pkg/logger"
@@ -70,9 +71,20 @@ func NewRouter(cfg *config.Config, db *gorm.DB) *Router {
 	purchaseHandler := handler.NewPurchaseHandler(purchaseSvc)
 	statHandler := handler.NewStatisticsHandler(statSvc)
 
+	// 智能问数（NLQ）：自然语言 → 只读模板查询 → 模型汇总
+	var nlqHandler *nlq.Handler
+	if cfg.NLQ.Enabled {
+		var ollamaClient *nlq.OllamaClient
+		if cfg.Ollama.Enabled {
+			ollamaClient = nlq.NewOllamaClient(cfg.Ollama)
+		}
+		nlqSvc := nlq.NewService(ollamaClient, db, cfg.NLQ, cfg.Ollama.Enabled)
+		nlqHandler = nlq.NewHandler(nlqSvc)
+	}
+
 	// --- 注册路由 ---
 	registerRoutes(engine, cfg.JWT.Secret,
-		authHandler, userHandler, warehouseHandler, categoryHandler, inventoryHandler, productHandler, orderHandler, customerHandler, supplierHandler, purchaseHandler, statHandler)
+		authHandler, userHandler, warehouseHandler, categoryHandler, inventoryHandler, productHandler, orderHandler, customerHandler, supplierHandler, purchaseHandler, statHandler, nlqHandler)
 
 	return &Router{engine: engine}
 }
@@ -92,6 +104,7 @@ func registerRoutes(
 	supplierHandler *handler.SupplierHandler,
 	purchaseHandler *handler.PurchaseHandler,
 	statHandler *handler.StatisticsHandler,
+	nlqHandler *nlq.Handler,
 ) {
 	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
@@ -159,8 +172,8 @@ func registerRoutes(
 		inventories.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
 		{
 			inventories.POST("/stock-in", inventoryHandler.StockIn) // 入库 / 调整
-			inventories.GET("", inventoryHandler.List)             // 库存列表
-			inventories.GET("/history", inventoryHandler.History)  // 库存流水
+			inventories.GET("", inventoryHandler.List)              // 库存列表
+			inventories.GET("/history", inventoryHandler.History)   // 库存流水
 		}
 
 		// 商品：管理员 / 经理
@@ -223,6 +236,12 @@ func registerRoutes(
 		dashboard := protected.Group("/dashboard")
 		{
 			dashboard.GET("", statHandler.Dashboard)
+		}
+
+		// 智能问数（NLQ）：任意登录用户可见（只读 + 租户隔离，模型仅选择预置模板）
+		if nlqHandler != nil {
+			nlqGroup := protected.Group("/nlq")
+			nlqGroup.POST("", nlqHandler.Ask)
 		}
 	}
 }

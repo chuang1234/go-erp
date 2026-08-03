@@ -1,0 +1,111 @@
+package nlq
+
+import "testing"
+
+func TestValidateFreeSQL(t *testing.T) {
+	const tid int64 = 42
+
+	cases := []struct {
+		name    string
+		sql     string
+		wantErr bool
+		check   func(t *testing.T, final string, args []interface{})
+	}{
+		{
+			name: "合法：单表带租户哨兵",
+			sql:  "SELECT name, price FROM products WHERE tenant_id = __TID__ AND status = 1",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if want := "SELECT * FROM (SELECT name, price FROM products WHERE tenant_id = 42 AND status = 1) __nlq_sub__ LIMIT ?"; final != want {
+					t.Fatalf("wrapped SQL 不符: %q", final)
+				}
+				if len(args) != 1 || args[0] != 200 {
+					t.Fatalf("LIMIT 参数不符: %v", args)
+				}
+			},
+		},
+		{
+			name: "合法：JOIN 并各自带租户",
+			sql:  "SELECT p.name, SUM(i.quantity) FROM products p JOIN inventories i ON i.product_id = p.id AND i.tenant_id = __TID__ WHERE p.tenant_id = __TID__ GROUP BY p.name",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "p.tenant_id = 42") || !contains(final, "i.tenant_id = 42") {
+					t.Fatalf("租户未注入: %q", final)
+				}
+			},
+		},
+		{name: "拒绝 SELECT *", sql: "SELECT * FROM products WHERE tenant_id = __TID__", wantErr: true},
+		{name: "拒绝未知表", sql: "SELECT id FROM audit_logs WHERE tenant_id = __TID__", wantErr: true},
+		{name: "合法：users 租户隔离独立查询", sql: "SELECT id, name FROM users WHERE tenant_id = __TID__",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "FROM users") || !contains(final, "tenant_id = 42") {
+					t.Fatalf("users 租户未注入: %q", final)
+				}
+			}},
+		{name: "合法：JOIN users 取操作员姓名", sql: "SELECT ih.change_type, p.sku, p.name, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "p.tenant_id = 42") {
+					t.Fatalf("租户未注入: %q", final)
+				}
+				if !contains(final, "LEFT JOIN users u") {
+					t.Fatalf("users 关联未保留: %q", final)
+				}
+			}},
+		{name: "合法：用户原样SQL(inventory变动+操作员)", sql: "SELECT ih.change_type, p.sku, i.quantity AS before_qty, i.quantity + ih.change_qty AS after_qty, ih.ref_id, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id JOIN inventories i ON i.product_id = p.id AND i.warehouse_id = ih.warehouse_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "p.tenant_id = 42") {
+					t.Fatalf("租户未注入: %q", final)
+				}
+				if !contains(final, "LEFT JOIN users u") || !contains(final, "JOIN inventories i") {
+					t.Fatalf("关联表未保留: %q", final)
+				}
+			}},
+		{name: "合法：Top10销量(单JOIN,无sales表)", sql: "SELECT p.sku, p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.tenant_id = __TID__ AND p.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01') GROUP BY p.id, p.sku, p.name ORDER BY total_sales_quantity DESC LIMIT 10",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "o.tenant_id = 42") || !contains(final, "p.tenant_id = 42") {
+					t.Fatalf("租户未注入: %q", final)
+				}
+				if !contains(final, "JOIN order_items oi") || !contains(final, "JOIN products p") {
+					t.Fatalf("关联表未保留: %q", final)
+				}
+			}},
+		{name: "拒绝多语句/CTE残缺写法", sql: "SELECT o.id, oi.product_id, SUM(oi.quantity) AS total_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.tenant_id = __TID__ GROUP BY o.id, oi.product_id ) SELECT p.sku, p.name FROM sales s JOIN products p ON p.id = s.product_id WHERE p.tenant_id = __TID__", wantErr: true},
+		{name: "拒绝CTE(MySQL5.7不支持WITH)", sql: "WITH sales AS (SELECT oi.product_id, SUM(oi.quantity) q FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.tenant_id = __TID__ GROUP BY oi.product_id) SELECT p.name FROM sales JOIN products p ON p.id = sales.product_id WHERE p.tenant_id = __TID__", wantErr: true},
+		{name: "拒绝幻觉表sales", sql: "SELECT p.name, SUM(s.q) FROM sales s JOIN products p ON p.id = s.product_id WHERE p.tenant_id = __TID__", wantErr: true},
+		{name: "拒绝 users 敏感列", sql: "SELECT id, password FROM users WHERE tenant_id = __TID__", wantErr: true},
+		{name: "拒绝敏感列", sql: "SELECT password FROM products WHERE tenant_id = __TID__", wantErr: true},
+		{name: "拒绝缺少哨兵", sql: "SELECT name FROM products WHERE status = 1", wantErr: true},
+		{name: "拒绝硬编码其他租户", sql: "SELECT name FROM products WHERE tenant_id = 999", wantErr: true},
+		{name: "拒绝写操作", sql: "UPDATE products SET price = 1 WHERE tenant_id = __TID__", wantErr: true},
+		{name: "拒绝无租户表(仅关联表)", sql: "SELECT * FROM product_warehouses", wantErr: true},
+		{name: "拒绝 ? 占位符", sql: "SELECT name FROM products WHERE tenant_id = __TID__ AND id = ?", wantErr: true},
+		{name: "拒绝 CANNOT 标记", sql: "-- CANNOT", wantErr: true},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			final, args, err := ValidateFreeSQL(c.sql, tid, 200)
+			if c.wantErr {
+				if err == nil {
+					t.Fatalf("期望报错但未报；final=%q", final)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("意外报错: %v", err)
+			}
+			if c.check != nil {
+				c.check(t, final, args)
+			}
+		})
+	}
+}
+
+func contains(s, sub string) bool {
+	return len(s) >= len(sub) && (func() bool {
+		for i := 0; i+len(sub) <= len(s); i++ {
+			if s[i:i+len(sub)] == sub {
+				return true
+			}
+		}
+		return false
+	})()
+}

@@ -8,20 +8,20 @@ import (
 
 // Customer 客户（销售对象，按租户隔离）
 type Customer struct {
-	ID        int64          `json:"id" gorm:"primaryKey;autoIncrement"`
-	TenantID  int64          `json:"tenantId" gorm:"index;not null"`
-	Name      string         `json:"name" gorm:"size:128;not null"` // 客户名称
-	Code      string         `json:"code" gorm:"size:64"`           // 客户编码，选填
-	Contact   string         `json:"contact" gorm:"size:64"`        // 联系人
-	Phone     string         `json:"phone" gorm:"size:32"`          // 联系电话
-	Email     string         `json:"email" gorm:"size:128"`         // 邮箱
-	Address   string         `json:"address" gorm:"size:255"`       // 地址
-	Region    string         `json:"region" gorm:"size:32"`         // 所属销售区域（可与仓库区域匹配）
-	Remark    string         `json:"remark" gorm:"size:500"`
+	ID        int64          `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
+	TenantID  int64          `json:"tenantId" gorm:"index;not null;comment:租户ID(多租户隔离)"`
+	Name      string         `json:"name" gorm:"size:128;not null;comment:客户名称"`
+	Code      string         `json:"code" gorm:"size:64;comment:客户编码"`
+	Contact   string         `json:"contact" gorm:"size:64;comment:联系人"`
+	Phone     string         `json:"phone" gorm:"size:32;comment:联系电话"`
+	Email     string         `json:"email" gorm:"size:128;comment:邮箱"`
+	Address   string         `json:"address" gorm:"size:255;comment:地址"`
+	Region    string         `json:"region" gorm:"size:32;comment:所属销售区域"`
+	Remark    string         `json:"remark" gorm:"size:500;comment:备注"`
 	Status    int            `json:"status"` // 1:正常 0:停用（默认值由 service 层处理，不依赖 DB default 以便显式停用）
 	CreatedAt time.Time      `json:"createdAt"`
 	UpdatedAt time.Time      `json:"updatedAt"`
-	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
+	DeletedAt gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 }
 
 // CreateCustomerRequest 创建客户请求

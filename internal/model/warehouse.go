@@ -12,17 +12,17 @@ var SalesRegionsAll = []string{"华北", "东北", "华东", "华中", "华南",
 
 // Warehouse 仓库
 type Warehouse struct {
-	ID           int64          `json:"id" gorm:"primaryKey;autoIncrement"`
-	TenantID     int64          `json:"tenantId" gorm:"index;not null"`
-	Name         string         `json:"name" gorm:"size:100;not null"`
-	Code         string         `json:"code" gorm:"size:50"`
-	Location     string         `json:"location" gorm:"size:200"`
-	Contact      string         `json:"contact" gorm:"size:100"`
-	SalesRegions string         `json:"salesRegions" gorm:"size:200"` // 逗号分隔的销售区域，如 "华东,华南"，留空=不限
-	Status       int            `json:"status" gorm:"default:1"`      // 1:启用 0:停用
+	ID           int64          `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
+	TenantID     int64          `json:"tenantId" gorm:"index;not null;comment:租户ID(多租户隔离)"`
+	Name         string         `json:"name" gorm:"size:100;not null;comment:仓库名称"`
+	Code         string         `json:"code" gorm:"size:50;comment:仓库编码"`
+	Location     string         `json:"location" gorm:"size:200;comment:位置"`
+	Contact      string         `json:"contact" gorm:"size:100;comment:联系人"`
+	SalesRegions string         `json:"salesRegions" gorm:"size:200;comment:逗号分隔销售区域,留空=不限"`
+	Status       int            `json:"status" gorm:"default:1;comment:状态:1启用0停用"`
 	CreatedAt    time.Time      `json:"createdAt"`
 	UpdatedAt    time.Time      `json:"updatedAt"`
-	DeletedAt    gorm.DeletedAt `json:"-" gorm:"index"`
+	DeletedAt    gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 }
 
 // CreateWarehouseRequest 创建仓库请求

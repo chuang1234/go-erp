@@ -311,6 +311,88 @@ function MyPage() {
 }
 ```
 
+## 智能问数（自然语言 → 只读查询 → 分析）
+
+本项目内置「智能问数（NLQ）」能力：用中文提问，后端调用**本地部署的 Ollama 大模型**，由模型在**预置的只读查询模板**中选择最匹配的一个（服务端自动注入当前租户 `tenant_id`），执行后把结果交模型汇总为自然语言回答。适合老板/业务人员直接问数，且数据不出本机、零 token 成本。
+
+### 架构与安全闸门
+
+```
+提问 → 模型选模板 ──命中──▶ 只读执行（tenant_id 由服务端注入）→ 模型汇总回答
+                  └─未命中──▶ 阶段2：把表模型交给模型生成 SQL → 严格校验 → 只读执行 → 模型汇总
+```
+
+- **租户隔离**：模板 SQL 自带 `tenant_id = ?`；自由 SQL 中模型用哨兵 `__TID__` 占位，由服务端**替换为当前租户整数 ID** 后再执行，模型既拿不到也改不了 tenant 的值。校验还会扫描注入后的 SQL，拒绝任何硬编码的非当前租户条件。
+- **只读**：模板均为 `SELECT`；自由 SQL 经 `IsReadOnlySQL` 校验（禁写/改/DDL、禁多语句、禁 `?` 占位符），并强制走一张**只读数据库账号**（建议另建）进一步加固。
+- **表/列白名单**：自由 SQL 只允许查询业务分析表（products/customers/suppliers/warehouses/categories/inventories/inventory_histories/orders/order_items/purchase_orders/purchase_order_items/product_warehouses）以及 `users` 表（用户/员工）。`users` 属身份数据但模型层已带 `tenant_id`，故允许在**租户隔离前提下做有限查询**：仅可取非敏感列（id/name/username/email/phone/role/status），仍禁止 `SELECT *` 与 `password`/`token`/`secret` 等敏感列；`tenants` 表始终禁止。`users` 同样按租户哨兵 `__TID__` 隔离，查询必须至少关联一张带 `tenant_id` 的表。
+- **结果保护**：自由 SQL 用派生表包裹并 `LIMIT ?` 封顶到 `nlq.maxRows`（默认 200）行。
+
+### 前端 AI 助手（聊天体验）
+
+- **Markdown 渲染**：AI 回复以 Markdown 展示（支持标题/列表/表格/代码块/引用等，GFM），且默认不渲染原始 HTML，避免 XSS。
+- **聊天记录持久化**：对话按租户（`ai_chat_history_<tenantId>`）保存在浏览器 localStorage，打开 AI 助手时自动加载**最近 20 条**；可一键「清空聊天记录」。
+- **多轮上下文**：每次提问都会把当前对话历史（最多最近 20 轮）作为上下文一并送入模型，因此即使是刷新后从持久化记录里恢复的旧对话，模型也能理解代词指代、延续前文（如「上面那个商品的库存是多少」）。后端 `Ask` 接收 `history` 字段并透传到模板选择/SQL 生成/汇总/通用对话各环节。
+
+### 启用步骤
+
+1. 部署 Ollama 并拉取模型（7B 可做汇总；复杂 SQL 建议 14B+，如 `qwen2.5-coder:14b`）：
+
+   ```bash
+   ollama serve
+   ollama pull qwen2.5:7b
+   ```
+
+2. 在 `configs/config.yaml` 开启：
+
+   ```yaml
+   ollama:
+     enabled: true
+     baseURL: "http://localhost:11434"
+     model: "qwen2.5:7b"
+     timeoutSec: 60
+  nlq:
+    enabled: true
+    maxRows: 200
+    allowFreeSQL: true   # 模板未命中时允许模型自由生成 SQL（阶段2）；false 则仅用模板
+    useTemplates: true   # 是否启用查询模板路由；false 则跳过模板，直接走自由 SQL
+  ```
+
+  （环境变量 `OLLAMA_*` / `NLQ_ALLOW_FREE_SQL` / `NLQ_USE_TEMPLATES` 可覆盖；`NLQ_ALLOW_FREE_SQL=false` 关闭自由 SQL 兜底，`NLQ_USE_TEMPLATES=false` 跳过模板直接自由 SQL）
+
+3. 重启服务后调用：
+
+   ```bash
+   curl -X POST http://localhost:8080/api/v1/nlq \
+     -H "Authorization: Bearer <token>" \
+     -H "Content-Type: application/json" \
+     -d '{"question":"本月销售额是多少？库存有哪些预警？"}'
+   ```
+
+   返回含 `templateId`、`sql`、`rows`、`answer`（自然语言回答）。端点 `POST /api/v1/nlq`，需登录（任意角色），仅只读。
+
+### 前端入口：AI 助手菜单
+
+前端侧边栏已内置 **AI 助手** 菜单项（`/ai`），进入即是一个对话式问数界面：
+
+- 顶部提示与示例问题（本月销售额、库存预警、销量 Top10、各仓库存、最近订单）可一键发送；
+- 回答以气泡展示，并可折叠查看「查询到的数据」（表格）与「执行的 SQL」；
+- 直接回车发送、Shift+Enter 换行；
+- 若后端未开启 `nlq.enabled`，界面会在回复中给出明确的开启引导而非报错。
+
+### 可调用的模板（模型自动选择）
+
+`sales_this_month` / `purchase_this_month` / `sales_trend` / `low_stock` / `inventory_by_warehouse` / `top_products` / `order_status_summary` / `recent_orders` / `stock_in_out_trend` / `overview`。
+
+### 扩展路线
+
+- **阶段 1（模板，当前默认）**：模型只选模板 + 填参，SQL 由我们控制，最安全。
+- **阶段 2（自由 SQL，模板未命中时自动启用）**：把表模型交给模型生成 `SELECT`，经 `internal/nlq/freesql.go` 的 `ValidateFreeSQL` 严格校验（只读 / 表列白名单 / 强制租户注入 / 行数封顶）后执行；由 `nlq.allowFreeSQL` 开关控制，可随时关闭回到纯模板模式。
+- **自由 SQL 的提示词约束（规避多语句 / 幻觉表）**：本系统使用 **MySQL 5.7**，`sqlSystemPrompt` 明确规定——① 只输出**一条普通 SELECT**，禁止 CTE（`WITH`，5.7 不支持）/ 派生表（`FROM (SELECT ...) x`）/ 多语句；② 只能查真实存在的表，**没有 `sales` 表**，销售数据一律用 `orders JOIN order_items JOIN products` 统计；③ 附「Top10 销量」等 few-shot。校验侧另加 `multiStmtRe` 拦截「`) SELECT`/`)` WITH`」这类残缺多语句/CTE 写法（合法子查询不会误判）。
+- **自我修正**：自由 SQL 首次生成未通过 `ValidateFreeSQL` 时，会把「原始问题 + 错误原因 + 错误 SQL」反馈给模型再做一次修正（最多 2 次），仍失败才转通用对话兜底，避免把多语句/CTE/幻觉表等问题直接暴露或静默兜底。
+- **通用对话兜底**：当问题无法生成安全 SQL 时（模板与自由 SQL 均关闭、或自由 SQL 被安全规则拒绝 / 执行失败 / 模型判为超出范围），自动转交 AI 通用对话，直接返回模型基于自身知识的回答，而非报错提示。
+- **关于 `-- CANNOT`**：当问题明确涉及被禁止的表（如「一共有多少**租户**」「有哪些**用户**」）或无法用单条 `SELECT` 表达时，模型会输出 `-- CANNOT`，系统返回友好提示**而非报错**。这是刻意的安全边界——`users`/`tenants` 等身份/管理表一律不可经 NLQ 查询，避免跨租户泄漏。普通业务问题（销售/库存/采购/商品/客户/供应商/仓库）应正常生成 SQL，若频繁误判为 CANNOT，可调优 `sqlSystemPrompt` 的 few-shot 示例。
+- 新增模板：在 `internal/nlq/templates.go` 的 `templates` 中追加，**SQL 必须带 `tenant_id = ?`**。
+
 ## 配置说明
 
 配置文件位于 `configs/config.yaml`，支持：

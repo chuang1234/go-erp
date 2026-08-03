@@ -15,6 +15,29 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	JWT      JWTConfig      `yaml:"jwt"`
 	Log      LogConfig      `yaml:"log"`
+	Ollama   OllamaConfig   `yaml:"ollama"` // 本地大模型（Ollama）配置
+	NLQ      NLQConfig      `yaml:"nlq"`    // 自然语言问数（智能问数）配置
+}
+
+// OllamaConfig 本地大模型配置（用于智能问数 / NLQ）
+type OllamaConfig struct {
+	Enabled    bool   `yaml:"enabled"`    // 是否启用 Ollama 调用
+	BaseURL    string `yaml:"baseURL"`    // Ollama HTTP API 地址，默认 http://localhost:11434
+	Model      string `yaml:"model"`      // 模型名，如 qwen2.5:7b / qwen2.5-coder:14b
+	TimeoutSec int    `yaml:"timeoutSec"` // 单次请求超时（秒）
+}
+
+// NLQConfig 智能问数（自然语言 → SQL → 分析）配置
+type NLQConfig struct {
+	Enabled      bool  `yaml:"enabled"`      // 是否开放 /api/v1/nlq 端点
+	MaxRows      int   `yaml:"maxRows"`      // 单次查询结果截断行数（防大结果集拖垮库）
+	AllowFreeSQL bool  `yaml:"allowFreeSQL"` // 模板未命中时，是否允许模型自由生成 SQL 并执行（阶段2，默认 true）
+	UseTemplates *bool `yaml:"useTemplates"` // 是否启用查询模板路由（默认 true；关掉则直接走自由 SQL）
+}
+
+// TemplatesEnabled 是否启用查询模板路由。未配置（nil）时默认 true。
+func (n NLQConfig) TemplatesEnabled() bool {
+	return n.UseTemplates == nil || *n.UseTemplates
 }
 
 // JWTConfig 令牌配置
@@ -41,7 +64,7 @@ type ServerConfig struct {
 //
 // 也可直接填写 dsn 字段，优先级最高，设置后忽略上面所有结构化字段。
 type DatabaseConfig struct {
-	Driver   string `yaml:"driver"`   // mysql | postgres
+	Driver   string `yaml:"driver"` // mysql | postgres
 	Host     string `yaml:"host"`
 	Port     int    `yaml:"port"`
 	User     string `yaml:"user"`
@@ -88,9 +111,25 @@ func Load(path string) (*Config, error) {
 		cfg.JWT.RefreshExp = 168
 	}
 
+	// 智能问数 / Ollama 默认值
+	if cfg.Ollama.BaseURL == "" {
+		cfg.Ollama.BaseURL = "http://localhost:11434"
+	}
+	if cfg.Ollama.Model == "" {
+		cfg.Ollama.Model = "qwen2.5:7b"
+	}
+	if cfg.Ollama.TimeoutSec == 0 {
+		cfg.Ollama.TimeoutSec = 120
+	}
+	if cfg.NLQ.MaxRows == 0 {
+		cfg.NLQ.MaxRows = 200
+	}
+
 	// 环境变量覆盖（优先级高于 yaml）
 	cfg.Database.LoadFromEnv()
 	cfg.JWT.LoadFromEnv()
+	cfg.Ollama.LoadFromEnv()
+	cfg.NLQ.LoadFromEnv()
 
 	return &cfg, nil
 }
@@ -130,6 +169,30 @@ func (d *DatabaseConfig) LoadFromEnv() {
 	}
 	if v := os.Getenv("DB_NAME"); v != "" {
 		d.Name = v
+	}
+}
+
+// LoadFromEnv 用环境变量覆盖 Ollama 配置
+func (o *OllamaConfig) LoadFromEnv() {
+	if v := os.Getenv("OLLAMA_BASE_URL"); v != "" {
+		o.BaseURL = v
+	}
+	if v := os.Getenv("OLLAMA_MODEL"); v != "" {
+		o.Model = v
+	}
+	if v := os.Getenv("OLLAMA_ENABLED"); v != "" {
+		o.Enabled = v == "true" || v == "1"
+	}
+}
+
+// LoadFromEnv 用环境变量覆盖智能问数配置
+func (n *NLQConfig) LoadFromEnv() {
+	if v := os.Getenv("NLQ_ALLOW_FREE_SQL"); v != "" {
+		n.AllowFreeSQL = v == "true" || v == "1"
+	}
+	if v := os.Getenv("NLQ_USE_TEMPLATES"); v != "" {
+		b := v == "true" || v == "1"
+		n.UseTemplates = &b
 	}
 }
 

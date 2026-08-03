@@ -17,6 +17,7 @@ import {
   TeamOutlined,
   SolutionOutlined,
   InboxOutlined,
+  RobotOutlined,
 } from '@ant-design/icons'
 import { useAuth } from '@/store/AuthContext'
 import { useTranslation } from '@/i18n'
@@ -48,6 +49,7 @@ export default function MainLayout() {
     { key: '/suppliers', icon: <SolutionOutlined />, label: t('menu.suppliers') },
     { key: '/purchases', icon: <InboxOutlined />, label: t('menu.purchases') },
     { key: '/profile', icon: <SafetyOutlined />, label: t('menu.profile') },
+    { key: '/ai', icon: <RobotOutlined />, label: t('menu.ai') },
   ]
 
   const userMenu: MenuProps['items'] = [

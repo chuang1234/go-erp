@@ -3,20 +3,20 @@ package model
 // DashboardStats 仪表盘聚合指标（全部按租户隔离，实时从库计算）
 type DashboardStats struct {
 	// 基础档案
-	ProductTotal  int64 `json:"productTotal"`  // 商品总数
-	ProductOnSale int64 `json:"productOnSale"` // 在售商品数
-	CustomerTotal int64 `json:"customerTotal"` // 客户数
-	SupplierTotal int64 `json:"supplierTotal"` // 供应商数
+	ProductTotal   int64 `json:"productTotal"`   // 商品总数
+	ProductOnSale  int64 `json:"productOnSale"`  // 在售商品数
+	CustomerTotal  int64 `json:"customerTotal"`  // 客户数
+	SupplierTotal  int64 `json:"supplierTotal"`  // 供应商数
 	WarehouseTotal int64 `json:"warehouseTotal"` // 仓库数
 
 	// 订单
-	OrderTotal     int64 `json:"orderTotal"`     // 订单总数
+	OrderTotal      int64 `json:"orderTotal"`      // 订单总数
 	OrderProcessing int64 `json:"orderProcessing"` // 进行中订单（待确认/已确认/已发货）
-	OrderThisMonth int64 `json:"orderThisMonth"` // 本月订单数
+	OrderThisMonth  int64 `json:"orderThisMonth"`  // 本月订单数
 
 	// 金额（人民币）
-	SalesThisMonth  float64 `json:"salesThisMonth"`  // 本月销售额（已确认/已发货/已完成）
-	PurchaseTotal   float64 `json:"purchaseTotal"`   // 采购总额（已入库）
+	SalesThisMonth    float64 `json:"salesThisMonth"`    // 本月销售额（已确认/已发货/已完成）
+	PurchaseTotal     float64 `json:"purchaseTotal"`     // 采购总额（已入库）
 	PurchaseThisMonth float64 `json:"purchaseThisMonth"` // 本月采购额（已入库）
 
 	// 库存预警

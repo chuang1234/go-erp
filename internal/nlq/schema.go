@@ -1,0 +1,32 @@
+package nlq
+
+// SchemaDescription 返回给大模型的中文数据 schema 说明（用于理解业务语义与字段含义）。
+// 注意：这是静态摘要，若数据库结构变更需同步更新。各表的 tenant_id 字段用于多租户隔离，
+// 所有查询都由系统在 SQL 中强制注入当前租户的 tenant_id，模型无需处理。
+const SchemaDescription = `数据库（MySQL）主要表与字段说明（均已按租户隔离）：
+
+- tenants（租户/公司）: id, name(公司名), code(租户编码), status(1正常0停用)
+- users（用户/员工）: id, tenant_id, username, name, email, phone, role(admin/manager/staff), status(1启用0禁用)
+- customers（客户）: id, tenant_id, name, code, contact, phone, region(销售区域), status
+- suppliers（供应商）: id, tenant_id, name, code, contact, phone, status
+- warehouses（仓库）: id, tenant_id, name, code, sales_regions(逗号分隔销售区域, 空=不限), status
+- categories（商品目录）: id, tenant_id, name, parent_id(父目录, 0=一级), status
+- products（商品）: id, tenant_id, sku(商品编码/货号), name, category_id(关联目录), unit(单位), price(单价), warning_threshold(安全库存阈值,<=0不预警), status(1在售0下架)
+  * SKU 即商品的货号/编码；用户询问"有多少 SKU"、"SKU 数量"时，等价于统计 products 表的商品数量
+- product_warehouses（商品-仓库关联）: product_id, warehouse_id
+- inventories（库存，按仓库+商品）: warehouse_id, product_id, quantity(可用库存), locked_quantity(锁定在途库存)
+- inventory_histories（库存变动流水）: warehouse_id, product_id, change_type(库存变动类型), change_qty(变动量,正增负减), before_qty, after_qty, ref_type(关联单据:order/manual/adjust/purchase), ref_id, operator_id, created_at
+  * change_type 取值: stock_in(入库) / stock_out(出库) / adjust(调整) / transfer(调拨) / reserve(预留) / release(释放预留) / return(退货回补)
+- orders（订单主表）: order_no, warehouse_id, region, customer_id, customer_name(快照), status, total_amount(金额), created_at
+  * status 取值: pending(待确认) / paid(已确认) / shipped(已发货) / completed(已完成) / cancelled(已取消) / returned(已退货)
+  * 统计销售额时通常只计 paid/shipped/completed
+- order_items（订单明细）: order_id, product_id, product_name(快照), quantity, unit_price(快照), amount
+- purchase_orders（采购单主表）: order_no, supplier_id, supplier_name(快照), warehouse_id, status, total_amount, created_at
+  * status 取值: pending(待入库) / completed(已入库) / cancelled(已取消)
+- purchase_order_items（采购单明细）: purchase_order_id, product_id, product_name(快照), quantity, unit_price, amount
+
+金额字段为 decimal；时间字段为 created_at 等 datetime。
+所有查询都已由系统自动限定当前租户（tenant_id = 当前登录租户），不会跨租户。`
+
+// schemaNote 简短提示，嵌入到路由/汇总 prompt。
+const schemaNote = "附：数据库主要表含 tenants/users/customers/suppliers/warehouses/categories/products/inventories/inventory_histories/orders/order_items/purchase_orders/purchase_order_items；所有数据按 tenant_id 隔离，金额用 decimal，订单状态含 paid/shipped/completed 等。"
