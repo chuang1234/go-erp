@@ -249,9 +249,9 @@ func (s *OrderService) recordHistory(c *gin.Context, o *model.Order, opType, bef
 		OpType:    opType,
 		OpBy:      opBy,
 		OpByName:  opByName,
-		Before:    before,
-		After:     after,
-		Changes:   changes,
+		Before:    normJSON(before),
+		After:     normJSON(after),
+		Changes:   normJSON(changes),
 		Remark:    remark,
 		CreatedAt: time.Now(),
 	}
@@ -267,6 +267,17 @@ func toJSON(v interface{}) string {
 		return ""
 	}
 	return string(b)
+}
+
+// normJSON 将空字符串规整为合法空 JSON 对象 "{}"。
+// 原因：order_histories 的 before/after/changes 为 JSON 文本列，若存空串 "",
+// 后续用 JSON_EXTRACT 提取时会报 "Invalid JSON text ... The document is empty."。
+// 规整为 "{}" 后，JSON_EXTRACT('{}', '$.x') 安全返回 NULL，不会报错。
+func normJSON(s string) string {
+	if s == "" {
+		return "{}"
+	}
+	return s
 }
 
 // ListHistory 订单修改历史列表（可按订单/操作类型过滤，按租户隔离）

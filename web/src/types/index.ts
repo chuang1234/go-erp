@@ -474,5 +474,23 @@ export interface DashboardStats {
   purchaseThisMonth: number // 本月采购额（已入库）
   lowStockCount: number
   lowStockItems: LowStockItem[]
+  // 图表聚合
+  orderStatusStats: StatusCount[] // 订单状态分布
+  categoryStats: NameCount[] // 各分类商品数量
+  customerTrend: MonthCount[] // 近 6 个月新增客户数
   monthLabel: string // 形如 "2026年07月"
+}
+
+// 图表聚合基础结构
+export interface NameCount {
+  name: string
+  count: number
+}
+export interface StatusCount {
+  status: string
+  count: number
+}
+export interface MonthCount {
+  month: string // 形如 "2026-02"
+  count: number
 }

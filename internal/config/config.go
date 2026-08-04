@@ -29,10 +29,12 @@ type OllamaConfig struct {
 
 // NLQConfig 智能问数（自然语言 → SQL → 分析）配置
 type NLQConfig struct {
-	Enabled      bool  `yaml:"enabled"`      // 是否开放 /api/v1/nlq 端点
-	MaxRows      int   `yaml:"maxRows"`      // 单次查询结果截断行数（防大结果集拖垮库）
-	AllowFreeSQL bool  `yaml:"allowFreeSQL"` // 模板未命中时，是否允许模型自由生成 SQL 并执行（阶段2，默认 true）
-	UseTemplates *bool `yaml:"useTemplates"` // 是否启用查询模板路由（默认 true；关掉则直接走自由 SQL）
+	Enabled       bool   `yaml:"enabled"`       // 是否开放 /api/v1/nlq 端点
+	MaxRows       int    `yaml:"maxRows"`       // 单次查询结果截断行数（防大结果集拖垮库）
+	AllowFreeSQL  bool   `yaml:"allowFreeSQL"`  // 模板未命中时，是否允许模型自由生成 SQL 并执行（阶段2，默认 true）
+	UseTemplates  *bool  `yaml:"useTemplates"`  // 是否启用查询模板路由（默认 true；关掉则直接走自由 SQL）
+	TavilyAPIKey  string `yaml:"tavilyApiKey"` // Tavily 联网搜索 API Key；配置后通用对话可联网检索最新/外部信息
+	WebSearch     bool   `yaml:"webSearch"`    // 是否启用联网搜索（需同时配置 tavilyApiKey 才生效）
 }
 
 // TemplatesEnabled 是否启用查询模板路由。未配置（nil）时默认 true。
@@ -193,6 +195,12 @@ func (n *NLQConfig) LoadFromEnv() {
 	if v := os.Getenv("NLQ_USE_TEMPLATES"); v != "" {
 		b := v == "true" || v == "1"
 		n.UseTemplates = &b
+	}
+	if v := os.Getenv("TAVILY_API_KEY"); v != "" {
+		n.TavilyAPIKey = v
+	}
+	if v := os.Getenv("NLQ_WEB_SEARCH"); v != "" {
+		n.WebSearch = v == "true" || v == "1"
 	}
 }
 

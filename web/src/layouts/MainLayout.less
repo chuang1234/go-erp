@@ -14,3 +14,18 @@
 .lang-switch {
   min-width: 96px;
 }
+
+// 展开状态下：加宽 + 缩小字号 + 单行不换行（超长以省略号收尾，折叠态不受影响）
+.ant-layout-sider:not(.ant-layout-sider-collapsed) {
+  .ant-menu-item,
+  .ant-menu-submenu-title {
+    font-size: 13px; // 缩小菜单字号，留出更多横向空间
+  }
+  .ant-menu-item .ant-menu-title-content,
+  .ant-menu-submenu-title .ant-menu-title-content {
+    white-space: nowrap; // 尽量不换行
+    overflow: hidden;
+    text-overflow: ellipsis; // 极少数超长名以省略号兜底（hover 仍有 title 提示）
+    min-width: 0; // flex 子项允许收缩，省略号才能生效
+  }
+}

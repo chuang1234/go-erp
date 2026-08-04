@@ -43,3 +43,7 @@ nlq:
   maxRows: 200           # 单次查询结果截断行数（防大结果集）
   allowFreeSQL: true     # 模板未命中时，允许模型自由生成 SQL 并执行（阶段2）；false 则仅用模板
   useTemplates: false     # 是否启用查询模板路由；false 则跳过模板，直接走自由 SQL
+  # 联网搜索（可选）：配置 Tavily API Key 且 webSearch=true 后，通用对话可联网检索最新/外部信息。
+  # 也可用环境变量 TAVILY_API_KEY / NLQ_WEB_SEARCH 覆盖。未配置则通用对话仅基于本地模型知识。
+  tavilyApiKey: ""       # Tavily API Key（https://tavily.com），留空则不联网
+  webSearch: false        # 是否启用联网搜索（需同时配置 tavilyApiKey）

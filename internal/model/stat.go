@@ -23,6 +23,11 @@ type DashboardStats struct {
 	LowStockCount int64          `json:"lowStockCount"` // 预警商品数
 	LowStockItems []LowStockItem `json:"lowStockItems"` // 预警明细（缺货优先，最多 50 条）
 
+	// 图表聚合（按租户隔离）
+	OrderStatusStats []StatusCount `json:"orderStatusStats"` // 订单状态分布
+	CategoryStats    []NameCount   `json:"categoryStats"`    // 各分类商品数量
+	CustomerTrend    []MonthCount  `json:"customerTrend"`    // 近 6 个月新增客户数
+
 	MonthLabel string `json:"monthLabel"` // 形如 "2026年07月"
 }
 
@@ -34,4 +39,24 @@ type LowStockItem struct {
 	AvailableStock   int64  `json:"availableStock"`   // 可用库存（不含锁定）
 	WarningThreshold int64  `json:"warningThreshold"` // 安全库存阈值（0 表示未设置）
 	Level            string `json:"level"`            // "out" 缺货 | "low" 低于安全库存
+}
+
+// 图表聚合基础结构
+
+// NameCount 名称-计数（用于分类分布等）
+type NameCount struct {
+	Name  string `json:"name"`
+	Count int64  `json:"count"`
+}
+
+// StatusCount 状态-计数（用于订单状态分布）
+type StatusCount struct {
+	Status string `json:"status"`
+	Count  int64  `json:"count"`
+}
+
+// MonthCount 月份-计数（用于趋势图）
+type MonthCount struct {
+	Month string `json:"month"` // 形如 "2026-02"
+	Count int64  `json:"count"`
 }

@@ -15,14 +15,20 @@ import (
 // Service 智能问数编排服务。
 type Service struct {
 	ollama        *OllamaClient
+	tavily        *TavilyClient // 联网搜索客户端（未配置 Tavily key 时为 nil）
 	db            *gorm.DB
 	cfg           config.NLQConfig
 	ollamaEnabled bool
 }
 
 // NewService 构造 Service。ollama 为 nil 或 ollamaEnabled=false 时，Ask 会返回友好错误。
+// 当配置同时开启 webSearch 且配置了 tavilyApiKey 时，启用联网搜索（通用对话可联网检索）。
 func NewService(ollama *OllamaClient, db *gorm.DB, cfg config.NLQConfig, ollamaEnabled bool) *Service {
-	return &Service{ollama: ollama, db: db, cfg: cfg, ollamaEnabled: ollamaEnabled}
+	var tav *TavilyClient
+	if cfg.WebSearch && cfg.TavilyAPIKey != "" {
+		tav = NewTavilyClient(cfg.TavilyAPIKey)
+	}
+	return &Service{ollama: ollama, tavily: tav, db: db, cfg: cfg, ollamaEnabled: ollamaEnabled}
 }
 
 // AskRequest 问数请求。
@@ -179,6 +185,13 @@ func (s *Service) askFreeSQL(ctx context.Context, tenantID int64, question strin
 		}
 		logger.Info("[AI] 自由SQL 生成原始 SQL: %s", genSQL)
 		lastSQL = genSQL
+		// 快速兜底：模型返回 -- CANNOT 即明确判定「问题无法用单条只读 SQL 表达」（通常是非业务数据问题），
+		// 重试无法改变结论，直接转通用 AI 对话兜底，避免浪费 3 次无效重试（尤其首轮模型冷启动可能耗时很久）。
+		if cannotRe.MatchString(genSQL) {
+			logger.Info("[AI] 自由SQL 返回 -- CANNOT（问题非可查询数据范围），直接转通用对话兜底")
+			return s.fallbackToGeneric(ctx, question,
+				"该问题不属于可查询的业务数据范围，已转由智能助手回答。", history), nil
+		}
 		finalSQL, args, verr := ValidateFreeSQL(genSQL, tenantID, s.cfg.MaxRows)
 		if verr != nil {
 			logger.Warn("[AI] 自由SQL 安全校验未通过 (第 %d 次): %v", attempt+1, verr)
@@ -395,7 +408,7 @@ func buildResultTable(rows []map[string]interface{}, maxLines int) string {
 // 把问题直接交给 AI 做通用对话，返回其回答；若通用对话也失败则回退到 fallbackMsg。
 func (s *Service) fallbackToGeneric(ctx context.Context, question, fallbackMsg string, history []ChatTurn) *AskResult {
 	logger.Info("[AI] 转通用对话兜底层，原因: %s", fallbackMsg)
-	answer, err := s.chatGeneric(ctx, question, history)
+	answer, err := s.chatGenericWithSearch(ctx, question, history)
 	if err != nil {
 		answer = fallbackMsg
 		logger.Warn("[AI] 通用对话也失败，使用兜底文案: %s", fallbackMsg)
@@ -407,7 +420,117 @@ func (s *Service) fallbackToGeneric(ctx context.Context, question, fallbackMsg s
 	}
 }
 
-// chatGeneric 通用 AI 对话（不生成 SQL，直接基于模型知识回答任意问题）。history 提供多轮上下文。
+// chatGenericWithSearch 通用 AI 对话（不生成 SQL，直接基于模型知识回答任意问题）。
+// 若已配置 Tavily 联网搜索，则通过 web_search 工具实现「模型决定联网 → 检索 → 回填 → 最后强制总结」的循环：
+//   - 「工具轮」（最多 maxToolRounds 次）传 tools，允许模型多次调用 web_search 拿到更全的资料；
+//   - 「总结轮」（紧跟工具轮之后，强制一轮）不传 tools，确保模型基于已收集到的资料【直接、简洁】地给出最终答案，
+//     避免模型在多轮工具循环中反复描述工具返回的原始数据。
+//   history 提供多轮上下文。
+func (s *Service) chatGenericWithSearch(ctx context.Context, question string, history []ChatTurn) (string, error) {
+	if s.tavily == nil {
+		return s.chatGeneric(ctx, question, history)
+	}
+
+	tool := webSearchTool()
+	running := turnsToMessages(history)
+	running = append(running, ollamaMessage{Role: "user", Content: question})
+
+	// toolResultsText 累积工具检索结果的纯文本，用于总结轮构造干净上下文（不含模型自生成的描述、不含历史长文）。
+	var toolResultsText strings.Builder
+
+	const maxToolRounds = 2
+	searched := false
+	for round := 0; round < maxToolRounds; round++ {
+		logger.Info("[AI] 联网对话(工具轮) 第 %d/%d 轮", round+1, maxToolRounds)
+		assistantMsg, err := s.ollama.doChat(ctx, "genericSearch", genericSystemPrompt, running, 0.7, []ollamaTool{tool}, 0)
+		if err != nil {
+			logger.Error("[AI] 联网对话(工具轮)调用失败: %v", err)
+			return s.chatGeneric(ctx, question, history)
+		}
+
+		calls := assistantMsg.ToolCalls
+		if len(calls) == 0 {
+			if !searched && round == 0 {
+				// 联网兜底路径下，即便模型首轮"决定不联网"，也必须至少检索一次实时资料：
+				// 否则当 history 较多时，模型会直接复述对话历史里的旧答案（如前面几轮已回答过同类问题），
+				// 导致天气等强时效性问题用了过期/编造数据。故强制以用户问题为 query 发起一次检索，再进总结轮。
+				logger.Info("[AI] 联网对话首轮模型未主动调工具，强制发起一次实时检索（避免复述历史/凭空作答）")
+				snippet, serr := s.tavily.Search(ctx, strings.TrimSpace(question), 5)
+				if serr != nil {
+					snippet = fmt.Sprintf("[联网检索失败: %v]", serr)
+					logger.Warn("[AI] Tavily 强制检索失败: %v", serr)
+				}
+				if toolResultsText.Len() > 0 {
+					toolResultsText.WriteString("\n")
+				}
+				toolResultsText.WriteString(snippet)
+				searched = true
+				// 直接结束工具轮进入总结轮，不浪费一轮让模型再生成长文
+				break
+			}
+			// 已经拿到工具资料、且本轮不再调工具：跳出循环，交给「总结轮」收敛成最终答案
+			logger.Info("[AI] 联网对话第 %d 轮模型不再调工具，转入总结轮", round+1)
+			break
+		}
+
+		// 回显 assistant 的工具调用，并追加工具检索结果（assistant(tool_calls) 必须位于 tool 结果之前）
+		echo := make([]ollamaToolCall, 0, len(calls))
+		toolResults := make([]ollamaMessage, 0, len(calls))
+		for i, tc := range calls {
+			id := tc.ID
+			if id == "" {
+				id = fmt.Sprintf("call_%d", i)
+			}
+			echo = append(echo, ollamaToolCall{
+				ID:       id,
+				Type:     "function",
+				Function: ollamaToolCallFunction{Name: tc.Function.Name, Arguments: tc.Function.Arguments},
+			})
+			if tc.Function.Name == "web_search" {
+				q, _ := tc.Function.Arguments["query"].(string)
+				snippet, serr := s.tavily.Search(ctx, strings.TrimSpace(q), 5)
+				if serr != nil {
+					snippet = fmt.Sprintf("[联网检索失败: %v]", serr)
+					logger.Warn("[AI] Tavily 检索失败: %v", serr)
+				}
+				toolResults = append(toolResults, ollamaMessage{Role: "tool", ToolCallID: id, Content: snippet})
+				if toolResultsText.Len() > 0 {
+					toolResultsText.WriteString("\n")
+				}
+				toolResultsText.WriteString(snippet)
+			}
+		}
+		running = append(running, ollamaMessage{Role: "assistant", Content: assistantMsg.Content, ToolCalls: echo})
+		running = append(running, toolResults...)
+		searched = true
+		// 关键优化：执行完工具后【不再让模型在工具轮里生成冗长描述】，直接进入总结轮，
+		// 省去原本 40+ 秒的「模型拿到结果后又写一大段长文（toolCalls=0）」的浪费。
+		break
+	}
+
+	if searched {
+		// 总结轮：用「干净上下文 = 当前问题 + 工具检索结果」构造，不携带历史长文与模型自生成的描述，
+		// 并【不传 tools】+【限长输出(num_predict)】+【输出模板】，三重约束强制模型只输出最终结论
+		// （如"今天是否适合洗车"），避免复述资料原文、列来源链接或生成表格跑偏。
+		summaryUser := fmt.Sprintf(
+			"以下是联网检索（Tavily）获取的资料，仅作事实依据：\n\n%s\n\n用户问题：%s\n\n请严格按下面格式输出（不要多写任何字，严禁标题/列表/表格/分点/来源链接，不要展开多日预报）：\n结论：<一句话明确结论，例如「今天南京不适合洗车」>\n依据：<紧跟 1~2 句含具体数值的关键事实，至少给出两项（气温 / 降水 / 风力）>",
+			toolResultsText.String(), question)
+		summaryMsgs := []ollamaMessage{{Role: "user", Content: summaryUser}}
+		logger.Info("[AI] 联网对话(总结轮) 不传 tools，强制直接作答，限长输出")
+		finalMsg, err := s.ollama.doChat(ctx, "genericAnswer", genericSystemSummary, summaryMsgs, 0.0, nil, 300)
+		if err != nil {
+			logger.Error("[AI] 联网对话(总结轮)调用失败: %v", err)
+			// 降级：用纯本地知识回答（不带联网）
+			return s.chatGeneric(ctx, question, history)
+		}
+		return finalMsg.Content, nil
+	}
+
+	// searched=false 且首轮未返回（理论上不会到达，仅作兜底）
+	return s.chatGeneric(ctx, question, history)
+}
+
+// chatGeneric 通用 AI 对话（纯本地知识，不联网）。history 提供多轮上下文。
 func (s *Service) chatGeneric(ctx context.Context, question string, history []ChatTurn) (string, error) {
 	answer, err := s.ollama.Chat(ctx, "generic", genericSystemPrompt, turnsToMessages(history), question, 0.7)
 	if err != nil {
@@ -442,4 +565,30 @@ const summarizeSystemPrompt = `你是一个 ERP 数据分析助手。用户用�
 // genericSystemPrompt 通用对话系统提示（不绑定数据库/schema，回答任意问题）。
 const genericSystemPrompt = `你是一个 ERP 企业管理系统内置的智能助手。你可以回答用户关于业务、系统使用、通用知识等方面的问题，用简洁专业的中文回答；如果与系统数据无关，直接基于你的知识作答即可。
 
-注意：对话消息里已包含此前若干轮的历史记录。请结合上下文连贯作答——当用户用「它」「这个」「上面那个」等代词指代前文提到的商品、数据或结论时，要正确理解并延续之前的对话。`
+你拥有一个 web_search 工具，可以联网检索最新/外部信息（如当天汇率、最新新闻、天气、官方文档、你不确定的外部知识等）。当用户的问题涉及实时数据、最新资讯，或你不确定/不了解的外部信息时，请优先调用 web_search 获取资料后再回答；若资料已足够，直接基于资料回答并尽量注明信息来源（标题或链接）。若问题与系统内部数据无关且你已有把握，也可以直接作答。
+调用 web_search 时，请传入简洁明确的搜索词；查实时信息（如天气）时务必带上"今日/实时/当前"等限定，避免搜到过时页面，例如："南京今日天气 实时"。
+
+注意：对话消息里已包含此前若干轮的历史记录。请结合上下文连贯作答——当用户用「它」「这个」「上面那个」等代词指代前文提到的商品、数据或结论时，要正确理解并延续之前的对话。
+
+【拿工具资料后必须直接作答】
+当你本轮（或前几轮）已经调用过 web_search 工具并收到了工具返回的资料时，请在回复中【直接给出最终答案】并紧扣用户的原始问题：
+- 用户问"今天是否适合洗车"，请直接回答"今天适合 / 不适合洗车"，再给出 1-2 句关键事实（温度、降水、风力等）。不要复述工具资料的原文、不要列出搜索结果清单。
+- 用户问"美元多少人民币"，请直接报出当前汇率，必要时标注来源。
+- 用户问其他事实类问题，请给出一句明确答案 + 必要时 1-2 句依据。
+如果工具资料存在多个相互冲突或过时的页面，请以最近日期/最权威来源为准；资料完全缺失时请明确说明，不要瞎猜。`
+
+// genericSystemSummary 联网对话「总结轮」专用系统提示：在已收集到 web_search 工具结果后，
+// 强制模型【只输出最终答案】，且极度简洁——不复述资料原文、不列搜索来源、不展开多日预报、不生成表格。
+// 与 genericSystemPrompt 的区别：本提示不提供 tools，并配合「限长输出(num_predict) + 输出模板(见调用处)」三重约束，
+// 确保即便指令跟随能力较弱的模型也能收敛到用户原始问题的直接结论。
+const genericSystemSummary = `你是一名严谨的「最终回答生成器」，只能依据用户在消息里提供的检索资料作答，且必须极度简洁。
+
+硬性规则（违反任一条都不允许）：
+1. 只输出 2~3 句中文，总字数不超过 120 字。
+2. 第一句必须是针对用户问题的明确结论（例如"今天南京不适合洗车"）。
+3. 紧接着用 1~2 句给出支撑结论的【关键事实且必须含具体数值】：气温（如 34°C）、是否有降水/积水、风力风向，至少给出其中两项；严禁只笼统说"路面积水/天气不好"而省略温度等具体数值。
+4. 严禁使用 markdown 标题（###）、列表（-/1.）、分点、表格；严禁以"根据资料""以下是"开头；严禁罗列搜索来源链接。
+5. 不要复述资料原文段落，不要展开多日/历史预报，不要回答用户问题以外的任何内容。
+6. 若资料不足或相互冲突，直接说明无法确定，不要编造。
+
+用户会在消息里给出资料、问题和输出格式，请严格遵循其格式输出最终答案（不要任何前缀或解释）。`

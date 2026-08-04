@@ -26,7 +26,7 @@ const SchemaDescription = `数据库（MySQL）主要表与字段说明（均已
 - purchase_order_items（采购单明细）: purchase_order_id, product_id, product_name(快照), quantity, unit_price, amount
 - order_histories（订单修改历史/审计流水）: order_id, order_no(订单号快照), op_type(操作类型), op_by(操作人ID), op_by_name(操作人名称快照), before(变更前JSON快照), after(变更后JSON快照), changes(变更明细JSON), remark(备注/原因), created_at
   * op_type 取值: create(创建订单) / status_change(状态变更) / cancel(取消订单) / delete(删除订单) / update_remark(修改备注)
-  * before/after/changes 为 JSON 文本列，通常无需 SELECT；只有需要查看明细时才选取
+  * before/after/changes 为 JSON 文本列，通常无需 SELECT；只有需要查看明细时才选取。提取其中成员【不要用 ->> / -> 运算符（MySQL 5.7 不支持）】，改用 JSON_UNQUOTE(JSON_EXTRACT(NULLIF(col,''),'$.path'))（务必用 NULLIF 包裹，空串/空值会触发 "Invalid JSON text" 错误，NULLIF 可安全转为 NULL）
 
 金额字段为 decimal；时间字段为 created_at 等 datetime。
 所有查询都已由系统自动限定当前租户（tenant_id = 当前登录租户），不会跨租户。`

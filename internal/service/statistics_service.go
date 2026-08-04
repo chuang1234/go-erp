@@ -77,7 +77,74 @@ func (s *StatisticsService) GetDashboard(c *gin.Context) (*model.DashboardStats,
 	stats.LowStockItems = lowItems
 	stats.LowStockCount = int64(len(lowItems))
 
+	// 图表：订单状态分布
+	stats.OrderStatusStats = s.orderStatusStats(tid)
+	// 图表：各分类商品数量
+	stats.CategoryStats = s.categoryStats(tid)
+	// 图表：近 6 个月新增客户数
+	stats.CustomerTrend = s.customerTrend(tid, now)
+
 	return stats, nil
+}
+
+// orderStatusStats 统计订单各状态的数量（饼图数据）。
+func (s *StatisticsService) orderStatusStats(tid int64) []model.StatusCount {
+	type row struct {
+		Status string
+		Cnt    int64
+	}
+	var rows []row
+	s.db.Model(&model.Order{}).
+		Select("status, COUNT(*) as cnt").
+		Where("tenant_id = ?", tid).
+		Group("status").
+		Scan(&rows)
+	out := make([]model.StatusCount, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, model.StatusCount{Status: r.Status, Count: r.Cnt})
+	}
+	return out
+}
+
+// categoryStats 统计各分类下的商品数量（柱状/饼图数据）。
+// 未分类（category_id 为 0 或无对应目录）归入常量键 "uncategorized"，由前端映射为 i18n 文案。
+func (s *StatisticsService) categoryStats(tid int64) []model.NameCount {
+	type row struct {
+		Name string
+		Cnt  int64
+	}
+	var rows []row
+	s.db.Model(&model.Product{}).
+		Select("COALESCE(categories.name, '') as name, COUNT(*) as cnt").
+		Joins("LEFT JOIN categories ON categories.id = products.category_id").
+		Where("products.tenant_id = ?", tid).
+		Group("COALESCE(categories.name, '')").
+		Scan(&rows)
+	out := make([]model.NameCount, 0, len(rows))
+	for _, r := range rows {
+		name := r.Name
+		if name == "" {
+			name = "uncategorized"
+		}
+		out = append(out, model.NameCount{Name: name, Count: r.Cnt})
+	}
+	return out
+}
+
+// customerTrend 统计最近 6 个月（含本月）每月新增客户数（折线图数据）。
+func (s *StatisticsService) customerTrend(tid int64, now time.Time) []model.MonthCount {
+	y, m, _ := now.Date()
+	out := make([]model.MonthCount, 0, 6)
+	for i := 5; i >= 0; i-- {
+		ms := time.Date(y, time.Month(int(m)-i), 1, 0, 0, 0, 0, now.Location())
+		me := ms.AddDate(0, 1, 0)
+		var cnt int64
+		s.db.Model(&model.Customer{}).
+			Where("tenant_id = ? AND created_at >= ? AND created_at < ?", tid, ms, me).
+			Count(&cnt)
+		out = append(out, model.MonthCount{Month: ms.Format("2006-01"), Count: cnt})
+	}
+	return out
 }
 
 // lowStock 计算库存预警明细。

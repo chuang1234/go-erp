@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card, Col, Row, Statistic, Typography, Table, Tag, Spin, Progress, Empty } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
+import type { EChartsOption } from 'echarts'
 import {
   AppstoreOutlined,
   TeamOutlined,
@@ -15,6 +16,7 @@ import {
 import { useAuth } from '@/store/AuthContext'
 import { useTranslation } from '@/i18n'
 import { getDashboard } from '@/api'
+import EChart from '@/components/EChart'
 import type { DashboardStats, LowStockItem } from '@/types'
 import './Dashboard.less'
 
@@ -26,7 +28,7 @@ const money = (v: number) => '¥' + v.toLocaleString('zh-CN', { minimumFractionD
 
 export default function Dashboard() {
   const { user } = useAuth()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -47,6 +49,76 @@ export default function Dashboard() {
       alive = false
     }
   }, [])
+
+  // 订单状态 -> 中文标签（复用 order 节点的 status 文案）
+  const statusLabel = (s: string) => t('order.status' + s.charAt(0).toUpperCase() + s.slice(1))
+
+  // 订单状态分布（饼图）
+  const orderStatusOption = useMemo<EChartsOption>(() => {
+    const data = (stats?.orderStatusStats || []).map((s) => ({ name: statusLabel(s.status), value: s.count }))
+    return {
+      tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+      legend: { bottom: 0, type: 'scroll' },
+      series: [
+        {
+          name: t('dashboard.chartOrderStatus'),
+          type: 'pie',
+          radius: ['42%', '70%'],
+          center: ['50%', '44%'],
+          avoidLabelOverlap: true,
+          itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
+          label: { show: true, formatter: '{b}\n{c}' },
+          data,
+        },
+      ],
+    }
+  }, [stats, i18n.language])
+
+  // 商品分类分布（横向柱状图）
+  const categoryOption = useMemo<EChartsOption>(() => {
+    const data = (stats?.categoryStats || [])
+      .map((c) => ({ name: c.name === 'uncategorized' ? t('common.uncategorized') : c.name, value: c.count }))
+      .sort((a, b) => b.value - a.value)
+    return {
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      grid: { left: 8, right: 16, bottom: 8, top: 16, containLabel: true },
+      xAxis: { type: 'value', minInterval: 1 },
+      yAxis: { type: 'category', data: data.map((d) => d.name), inverse: true },
+      series: [
+        {
+          type: 'bar',
+          data: data.map((d) => d.value),
+          itemStyle: { color: '#1677ff', borderRadius: [0, 4, 4, 0] },
+          barWidth: '55%',
+        },
+      ],
+    }
+  }, [stats, i18n.language])
+
+  // 近 6 个月新增客户（面积折线图）
+  const customerTrendOption = useMemo<EChartsOption>(() => {
+    const trend = stats?.customerTrend || []
+    return {
+      tooltip: { trigger: 'axis' },
+      grid: { left: 8, right: 16, bottom: 8, top: 16, containLabel: true },
+      xAxis: { type: 'category', boundaryGap: false, data: trend.map((m) => m.month) },
+      yAxis: { type: 'value', minInterval: 1 },
+      series: [
+        {
+          type: 'line',
+          smooth: true,
+          showSymbol: true,
+          areaStyle: { opacity: 0.15 },
+          itemStyle: { color: '#52c41a' },
+          data: trend.map((m) => m.count),
+        },
+      ],
+    }
+  }, [stats, i18n.language])
+
+  const hasOrderStatus = (stats?.orderStatusStats?.length ?? 0) > 0
+  const hasCategory = (stats?.categoryStats?.length ?? 0) > 0
+  const hasCustomer = (stats?.customerTrend ?? []).some((m) => m.count > 0)
 
   const quickActions = [
     { key: 'products', title: t('menu.products'), icon: <AppstoreOutlined />, color: '#52c41a', desc: t('dashboard.descProducts') },
@@ -203,6 +275,37 @@ export default function Dashboard() {
                       />
                     )}
                   </div>
+                </Card>
+              </Col>
+            </Row>
+
+            {/* 图表：订单/商品/客户统计 */}
+            <Row gutter={16} className="dashboard-row">
+              <Col span={8}>
+                <Card title={t('dashboard.chartOrderStatus')} className="dashboard-card">
+                  {hasOrderStatus ? (
+                    <EChart option={orderStatusOption} height={300} />
+                  ) : (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('dashboard.noChartData')} />
+                  )}
+                </Card>
+              </Col>
+              <Col span={8}>
+                <Card title={t('dashboard.chartCategory')} className="dashboard-card">
+                  {hasCategory ? (
+                    <EChart option={categoryOption} height={300} />
+                  ) : (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('dashboard.noChartData')} />
+                  )}
+                </Card>
+              </Col>
+              <Col span={8}>
+                <Card title={t('dashboard.chartCustomerTrend')} className="dashboard-card">
+                  {hasCustomer ? (
+                    <EChart option={customerTrendOption} height={300} />
+                  ) : (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('dashboard.noChartData')} />
+                  )}
                 </Card>
               </Col>
             </Row>

@@ -67,6 +67,10 @@ var (
 	multiStmtRe = regexp.MustCompile("(?i)\\)\\s*(SELECT|WITH)\\b")
 	// dateFilterRe 检测 SQL 是否含日期/时间过滤（此类过滤最容易被模型「多加」导致无结果），用于触发合理性自检。
 	dateFilterRe = regexp.MustCompile("(?i)(DATE_FORMAT|CURDATE|NOW\\s*\\(|INTERVAL|DATE_SUB|DATE_ADD|BETWEEN)")
+	// jsonArrowRe 检测 MySQL 5.7 不支持的 JSON 箭头运算符：->>（内联提取去引号）与 ->（后接 '$.path' 的路径提取）。
+	// 关键：真正的箭头运算符后面是「单引号 + $」(即 '$.path')；普通字符串里的 ' -> ' 分隔符（如 CONCAT 的 ' -> '）后面是空格而非 $，不会误判。
+	// MySQL 5.7 普遍部署版本不支持 ->>，部分 5.7.x 也不支持 ->；统一拦截，强制改用 JSON_EXTRACT / JSON_UNQUOTE(JSON_EXTRACT)。
+	jsonArrowRe = regexp.MustCompile("(?i)->>|->\\s*'\\$\\.")
 )
 
 // parseSelfCheck 解析「复核员」回复：OK→""（通过）；REMOVE: ...→多余条件说明；其它→""（保守视为通过，不阻断）。
@@ -104,6 +108,8 @@ const sqlSystemPrompt = `你是一个 ERP 数据分析助手，负责把用户�
 5. 不要在 tenant_id 上写任何具体数字或变量。
 6. 不要添加用户问题中【并未要求】的过滤条件：如果用户没指定时间，就不要加 created_at / 日期范围（DATE_FORMAT / CURDATE / INTERVAL 等）；如果用户没限制状态，就不要加 status 过滤；不要自行限定地区 / 客户 / 仓库等。只保留问题明确或隐含要求的过滤（例如问"销售额"时，通常隐含只计 paid/shipped/completed 这类已成交状态——这属于合理隐含，可保留）。
 7. 输出只能是 SQL 本身（可放在 sql 代码块中，可选），不要任何解释文字。
+8. 本系统使用 MySQL 5.7，【不支持 -> / ->> JSON 箭头运算符】（很多 5.7 部署版本会直接报 SQL 语法错误）。若需从 JSON 类型列（如 order_histories 的 before/after/changes，以及任何 JSON 文本列）中提取某个成员，必须使用 JSON_EXTRACT(col, '$.path')（返回带引号的 JSON 字符串）或 JSON_UNQUOTE(JSON_EXTRACT(col, '$.path'))（返回去引号纯文本）。禁止写 col->>'$.x' 或 col->'$.x' 这种箭头语法。
+9. 提取 JSON 文本列成员时，【必须先用 NULLIF(col, '') 包裹该列】，否则当该列为空字符串时会报 "Invalid JSON text ... The document is empty."。正确写法示例：JSON_UNQUOTE(JSON_EXTRACT(NULLIF(before, ''), '$.status'))。NULLIF 会把空串与 NULL 都转成 NULL，JSON_EXTRACT(NULL, ...) 安全返回 NULL，不会报错。对 before/after/changes 任一可能为空的 JSON 列都请如此包裹。
 
 以下是可以回答的示例（请模仿这种写法）：
 用户：本月销售额是多少？
@@ -127,6 +133,9 @@ SELECT oh.order_no, oh.op_type, oh.op_by_name, oh.remark, oh.created_at FROM ord
 用户：最近被取消的订单是谁操作的？
 SELECT oh.order_no, oh.op_by_name, oh.remark, oh.created_at FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.op_type = 'cancel' ORDER BY oh.created_at DESC LIMIT 20
 
+用户：订单 NO2026XXXX 的状态是怎么一步步变化的？
+SELECT oh.created_at AS 时间, CONCAT(JSON_UNQUOTE(JSON_EXTRACT(NULLIF(before, ''), '$.status')), ' -> ', JSON_UNQUOTE(JSON_EXTRACT(NULLIF(after, ''), '$.status'))) AS 状态变更, u.name AS 操作者 FROM order_histories oh LEFT JOIN users u ON u.id = oh.op_by WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO2026XXXX' ORDER BY oh.created_at ASC
+
 用户：Top 10 销量最高的商品（本月）
 SELECT p.sku, p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.tenant_id = __TID__ AND p.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01') GROUP BY p.id, p.sku, p.name ORDER BY total_sales_quantity DESC LIMIT 10
 
@@ -146,7 +155,7 @@ func (s *Service) GenerateSQL(ctx context.Context, question string, history []Ch
 // correctSQL 当生成的 SQL 未通过安全校验时，把原始问题、错误原因与错误 SQL 反馈给模型，
 // 请其修正后重新输出一条合规 SQL（温度 0 以求稳定）。history 提供多轮上下文。
 func (s *Service) correctSQL(ctx context.Context, question, badSQL, errMsg string, history []ChatTurn) (string, error) {
-	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（禁止 CTE/派生表/多条语句；只能使用真实表 products, customers, suppliers, warehouses, categories, inventories, inventory_histories, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。",
+	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（禁止 CTE/派生表/多条语句；MySQL 5.7 不支持 -> / ->> JSON 箭头运算符，JSON 列提取一律用 JSON_EXTRACT / JSON_UNQUOTE(JSON_EXTRACT(col,'$.path'))；只能使用真实表 products, customers, suppliers, warehouses, categories, inventories, inventory_histories, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。",
 		question, errMsg, badSQL)
 	msgs := append(turnsToMessages(history), ollamaMessage{Role: "assistant", Content: badSQL})
 	raw, err := s.ollama.Chat(ctx, "correctSQL", sqlSystemPrompt, msgs, correction, 0)
@@ -188,6 +197,9 @@ func ValidateFreeSQL(sql string, tenantID int64, maxRows int) (string, []interfa
 	}
 	if multiStmtRe.MatchString(sql) {
 		return "", nil, fmt.Errorf("检测到多条语句或派生表/CTE 写法，请改写为单条 SELECT + JOIN 查询（MySQL 5.7 不支持 WITH/CTE）")
+	}
+	if jsonArrowRe.MatchString(sql) {
+		return "", nil, fmt.Errorf("MySQL 5.7 不支持 -> / ->> JSON 箭头运算符，请改用 JSON_EXTRACT(col, '$.path') 或 JSON_UNQUOTE(JSON_EXTRACT(col, '$.path')) 提取 JSON 字段")
 	}
 	if strings.Contains(sql, "?") {
 		return "", nil, fmt.Errorf("不允许使用 ? 占位符")

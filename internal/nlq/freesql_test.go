@@ -84,6 +84,26 @@ func TestValidateFreeSQL(t *testing.T) {
 			}},
 		{name: "拒绝多语句/CTE残缺写法", sql: "SELECT o.id, oi.product_id, SUM(oi.quantity) AS total_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.tenant_id = __TID__ GROUP BY o.id, oi.product_id ) SELECT p.sku, p.name FROM sales s JOIN products p ON p.id = s.product_id WHERE p.tenant_id = __TID__", wantErr: true},
 		{name: "拒绝CTE(MySQL5.7不支持WITH)", sql: "WITH sales AS (SELECT oi.product_id, SUM(oi.quantity) q FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.tenant_id = __TID__ GROUP BY oi.product_id) SELECT p.name FROM sales JOIN products p ON p.id = sales.product_id WHERE p.tenant_id = __TID__", wantErr: true},
+		{name: "拒绝 JSON 箭头 ->> (MySQL5.7不支持)", sql: "SELECT oh.created_at, CONCAT(before->>'$.status',' -> ',after->>'$.status') AS chg FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1' ORDER BY oh.created_at ASC", wantErr: true},
+		{name: "拒绝 JSON 箭头 -> (MySQL5.7不支持)", sql: "SELECT oh.created_at, before->'$.status' FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1'", wantErr: true},
+		{name: "合法：JSON_EXTRACT 提取 JSON 成员(兼容5.7)", sql: "SELECT oh.created_at AS 时间, CONCAT(JSON_UNQUOTE(JSON_EXTRACT(before,'$.status')), ' -> ', JSON_UNQUOTE(JSON_EXTRACT(after,'$.status'))) AS 状态变更, u.name AS 操作者 FROM order_histories oh LEFT JOIN users u ON u.id = oh.op_by WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1' ORDER BY oh.created_at ASC",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "FROM order_histories oh") || !contains(final, "oh.tenant_id = 42") {
+					t.Fatalf("订单历史租户未注入: %q", final)
+				}
+				if contains(final, "->>") {
+					t.Fatalf("不应残留 JSON 箭头运算符 ->>: %q", final)
+				}
+			}},
+		{name: "合法：NULLIF 包裹避免空串 Invalid JSON(兼容5.7)", sql: "SELECT oh.created_at AS 时间, CONCAT(JSON_UNQUOTE(JSON_EXTRACT(NULLIF(before, ''), '$.status')), ' -> ', JSON_UNQUOTE(JSON_EXTRACT(NULLIF(after, ''), '$.status'))) AS 状态变更, u.name AS 操作者 FROM order_histories oh LEFT JOIN users u ON u.id = oh.op_by WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1' ORDER BY oh.created_at ASC",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "FROM order_histories oh") || !contains(final, "oh.tenant_id = 42") {
+					t.Fatalf("订单历史租户未注入: %q", final)
+				}
+				if contains(final, "->>") || contains(final, "->'") {
+					t.Fatalf("不应残留 JSON 箭头运算符: %q", final)
+				}
+			}},
 		{name: "拒绝幻觉表sales", sql: "SELECT p.name, SUM(s.q) FROM sales s JOIN products p ON p.id = s.product_id WHERE p.tenant_id = __TID__", wantErr: true},
 		{name: "拒绝 users 敏感列", sql: "SELECT id, password FROM users WHERE tenant_id = __TID__", wantErr: true},
 		{name: "拒绝敏感列", sql: "SELECT password FROM products WHERE tenant_id = __TID__", wantErr: true},
