@@ -33,6 +33,7 @@ var allowedTables = map[string]bool{
 	"purchase_order_items": true,
 	"product_warehouses":   true,
 	"order_histories":      true,
+	"inventory_transfers":  true,
 	"users":                true,
 }
 
@@ -52,6 +53,7 @@ var tenantTables = map[string]bool{
 	"purchase_orders":      true,
 	"purchase_order_items": true,
 	"order_histories":      true,
+	"inventory_transfers":  true,
 	"users":                true,
 }
 
@@ -102,7 +104,7 @@ const sqlSystemPrompt = `你是一个 ERP 数据分析助手，负责把用户�
 
 硬性要求（违反任一条都视为无效）：
 1. 只输出【一条】普通 SELECT 语句。本系统使用 MySQL 5.7，【不支持 CTE（WITH 子句）】，也禁止派生表（FROM (SELECT ...) 别名）、禁止多条语句（用分号分隔或连续出现多个 SELECT）。所有多表统计必须用 JOIN 在【同一条】SELECT 内完成。禁止 INSERT/UPDATE/DELETE/DDL，禁止在语句中使用 ? 占位符。
-2. 只能查询以下真实存在的表：products, customers, suppliers, warehouses, categories, inventories, inventory_histories, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users。其中 users（用户/员工）只允许在租户隔离前提下做「有限查询」：只能选取非敏感列（如 id, name, username, email, phone, role, status），禁止选取 password 等敏感列；禁止查询 tenants 表。特别注意：本系统【没有 sales 表】；销售/订单数据来自 orders（订单主表，含 status/created_at/total_amount）与 order_items（订单明细，含 order_id/product_id/quantity），要统计销量请 orders JOIN order_items JOIN products，不要凭空造表。
+2. 只能查询以下真实存在的表：products, customers, suppliers, warehouses, categories, inventories, inventory_histories, inventory_transfers, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users。其中 users（用户/员工）只允许在租户隔离前提下做「有限查询」：只能选取非敏感列（如 id, name, username, email, phone, role, status），禁止选取 password 等敏感列；禁止查询 tenants 表。特别注意：本系统【没有 sales 表】；销售/订单数据来自 orders（订单主表，含 status/created_at/total_amount）与 order_items（订单明细，含 order_id/product_id/quantity），要统计销量请 orders JOIN order_items JOIN products，不要凭空造表。inventory_transfers（库存调拨单）带 tenant_id，可按 from_warehouse_id / to_warehouse_id / product_id 过滤，关联 warehouses / products / users 取名称。
 3. 禁止 SELECT *，必须显式列出需要的列；禁止查询 password、token、secret 等敏感列（users 表尤其禁止 password）。
 4. 多租户隔离：每张带 tenant_id 的表都必须写 'tenant_id = __TID__'（哨兵标记，不要写具体数字、不要加引号、不要写成其他列）。查询至少关联一张带 tenant_id 的表（可经 product_warehouses 关联到 products/warehouses）。
 5. 不要在 tenant_id 上写任何具体数字或变量。
@@ -151,6 +153,18 @@ WHERE (c.name LIKE '%书籍%' OR c.name LIKE '%book%' OR c.name LIKE '%图书%'
        OR c_p1.name LIKE '%书籍%' OR c_p1.name LIKE '%book%' OR c_p1.name LIKE '%图书%'
        OR c_p2.name LIKE '%书籍%' OR c_p2.name LIKE '%book%' OR c_p2.name LIKE '%图书%')
 
+用户：最近的库存调拨记录有哪些？（商品 / 仓库名需关联）
+SELECT it.id AS 调拨单号, p.name AS 商品, fw.name AS 源仓库, tw.name AS 目标仓库, it.quantity, it.operator_name, it.created_at FROM inventory_transfers it JOIN products p ON p.id = it.product_id JOIN warehouses fw ON fw.id = it.from_warehouse_id JOIN warehouses tw ON tw.id = it.to_warehouse_id WHERE it.tenant_id = __TID__ ORDER BY it.created_at DESC LIMIT 20
+
+用户：某商品（如 笔记本）的调拨历史
+SELECT it.id AS 调拨单号, fw.name AS 源仓库, tw.name AS 目标仓库, it.quantity, it.remark, it.operator_name, it.created_at FROM inventory_transfers it JOIN products p ON p.id = it.product_id JOIN warehouses fw ON fw.id = it.from_warehouse_id JOIN warehouses tw ON tw.id = it.to_warehouse_id WHERE it.tenant_id = __TID__ AND p.name LIKE '%笔记本%' ORDER BY it.created_at DESC
+
+用户：各商品的单价与货币单位是多少？
+SELECT p.sku, p.name, p.price, p.currency FROM products p WHERE p.tenant_id = __TID__
+
+用户：不同货币单位的商品分别有多少？（按 currency 枚举 code 分组）
+SELECT p.currency, COUNT(*) AS product_count FROM products p WHERE p.tenant_id = __TID__ GROUP BY p.currency
+
 术语说明：SKU 就是商品的货号/编码；询问"有多少 SKU"、"SKU 数量"时，等价于统计 products（商品）表的数量。
 分类查询（多级父子结构）：当用户问"X类商品 / X类目 / X分类"时，是指按【商品目录 categories】筛选，不是按商品名称 name 匹配。分类是多级父子结构（parent_id 指向父级，0=顶级），商品通常挂在最末级分类上。由于本系统使用 MySQL 5.7、【不支持递归 CTE】，无法用一条递归语句向上追溯，必须显式【自连接 categories 向上逐层查询】：将 products p JOIN categories c（商品所属分类），再 LEFT JOIN categories c_p1 ON c_p1.id = c.parent_id、LEFT JOIN categories c_p2 ON c_p2.id = c_p1.parent_id（依次向上），过滤条件用 OR 同时匹配 c / c_p1 / c_p2 的 name。这样无论用户搜的"X"是商品的直接分类，还是更上层的祖先分类，都能命中（如需更深层级只需继续 LEFT JOIN c_p3 ON c_p3.id = c_p2.parent_id 并加入 OR）。注意分类名称可能中英双语：请在【每一层】的 name 上都用 LIKE 同时匹配两种语言，例如 (c.name LIKE '%书籍%' OR c.name LIKE '%book%' OR c.name LIKE '%图书%' OR c_p1.name LIKE ... OR c_p2.name LIKE ...)，避免漏匹配误报"无数据"。
 
@@ -168,7 +182,7 @@ func (s *Service) GenerateSQL(ctx context.Context, question string, history []Ch
 // correctSQL 当生成的 SQL 未通过安全校验时，把原始问题、错误原因与错误 SQL 反馈给模型，
 // 请其修正后重新输出一条合规 SQL（温度 0 以求稳定）。history 提供多轮上下文。
 func (s *Service) correctSQL(ctx context.Context, question, badSQL, errMsg string, history []ChatTurn) (string, error) {
-	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（禁止 CTE/派生表/多条语句；MySQL 5.7 不支持 -> / ->> JSON 箭头运算符，JSON 列提取一律用 JSON_EXTRACT / JSON_UNQUOTE(JSON_EXTRACT(col,'$.path'))；只能使用真实表 products, customers, suppliers, warehouses, categories, inventories, inventory_histories, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。",
+	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（禁止 CTE/派生表/多条语句；MySQL 5.7 不支持 -> / ->> JSON 箭头运算符，JSON 列提取一律用 JSON_EXTRACT / JSON_UNQUOTE(JSON_EXTRACT(col,'$.path'))；只能使用真实表 products, customers, suppliers, warehouses, categories, inventories, inventory_histories, inventory_transfers, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。",
 		question, errMsg, badSQL)
 	msgs := append(turnsToMessages(history), ollamaMessage{Role: "assistant", Content: badSQL})
 	raw, err := s.ollama.Chat(ctx, "correctSQL", sqlSystemPrompt, msgs, correction, 0)

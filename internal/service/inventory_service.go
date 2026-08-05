@@ -2,11 +2,11 @@ package service
 
 import (
 	"errors"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"whalecloud/go-webapp/internal/context"
 	"whalecloud/go-webapp/internal/model"
 	"whalecloud/go-webapp/internal/repository"
 )
@@ -50,14 +50,16 @@ type InventoryService struct {
 	repo         repository.InventoryRepository
 	warehouseRepo repository.WarehouseRepository
 	productRepo   repository.ProductRepository
+	userRepo      repository.UserRepository
 }
 
 func NewInventoryService(
 	repo repository.InventoryRepository,
 	warehouseRepo repository.WarehouseRepository,
 	productRepo repository.ProductRepository,
+	userRepo repository.UserRepository,
 ) *InventoryService {
-	return &InventoryService{repo: repo, warehouseRepo: warehouseRepo, productRepo: productRepo}
+	return &InventoryService{repo: repo, warehouseRepo: warehouseRepo, productRepo: productRepo, userRepo: userRepo}
 }
 
 // StockIn 入库（手动增加库存）
@@ -140,7 +142,25 @@ func (s *InventoryService) ListHistory(c *gin.Context, q *model.ListHistoryQuery
 	return views, total, nil
 }
 
-// Transfer 库存调拨（跨仓库转移，原子操作）：源仓减、目标仓加，两笔流水 refID 相同（便于追溯），同一事务。
+// TransferHistoryView 调拨历史展示（附带仓库名/商品名）
+type TransferHistoryView struct {
+	ID              int64  `json:"id"`
+	FromWarehouseID int64  `json:"fromWarehouseId"`
+	FromWarehouseName string `json:"fromWarehouseName"`
+	ToWarehouseID   int64  `json:"toWarehouseId"`
+	ToWarehouseName string `json:"toWarehouseName"`
+	ProductID       int64  `json:"productId"`
+	ProductName     string `json:"productName"`
+	SKU             string `json:"sku"`
+	Quantity        int64  `json:"quantity"`
+	Remark          string `json:"remark"`
+	OperatorID      int64  `json:"operatorId"`
+	OperatorName    string `json:"operatorName"`
+	CreatedAt       string `json:"createdAt"`
+}
+
+// Transfer 库存调拨（跨仓库转移，原子操作）：先写调拨单（拿到自增 ID），
+// 再在源仓减、目标仓加，两笔流水 RefID 均为该调拨单 ID（便于追溯），同一事务。
 // 源仓库存不足时由 changeCore 自动报错（可用库存不可为负），整体回滚。
 func (s *InventoryService) Transfer(c *gin.Context, req *model.TransferRequest) error {
 	if req.FromWarehouseID == req.ToWarehouseID {
@@ -171,24 +191,71 @@ func (s *InventoryService) Transfer(c *gin.Context, req *model.TransferRequest) 
 	if p == nil {
 		return errors.New("商品不存在")
 	}
-	// 生成调拨关联 ID（两笔流水共用），用于把一次调拨的转出/转入关联起来
-	transferID := generateTransferID()
+	// 预取操作人姓名（事务外读取，避免事务内另开连接导致死锁；详见事务内禁止串库约定）
+	operatorName := ""
+	if cur, ok := context.GetCurrentUser(c); ok && cur.UserID > 0 {
+		if u, _ := s.userRepo.GetByID(c, cur.UserID); u != nil {
+			operatorName = u.Name
+		}
+	}
 	return s.repo.Transact(c, func(tx *gorm.DB) error {
+		// 先写调拨单，拿到自增 ID 作为两笔流水的 RefID
+		tf := &model.InventoryTransfer{
+			FromWarehouseID: req.FromWarehouseID,
+			ToWarehouseID:   req.ToWarehouseID,
+			ProductID:       req.ProductID,
+			Quantity:        req.Quantity,
+			Remark:          req.Remark,
+			OperatorName:    operatorName,
+		}
+		if e := s.repo.CreateTransferTx(tx, c, tf); e != nil {
+			return e
+		}
 		// 源仓减（可用库存不足会由 changeCore 报错并整体回滚）
 		if e := s.repo.AdjustTx(tx, c, req.FromWarehouseID, req.ProductID, -req.Quantity,
-			model.InvChangeTransfer, model.InvRefTransfer, transferID, "库存调拨转出"); e != nil {
+			model.InvChangeTransfer, model.InvRefTransfer, tf.ID, "库存调拨转出"); e != nil {
 			return e
 		}
 		// 目标仓加
 		if e := s.repo.AdjustTx(tx, c, req.ToWarehouseID, req.ProductID, req.Quantity,
-			model.InvChangeTransfer, model.InvRefTransfer, transferID, "库存调拨转入"); e != nil {
+			model.InvChangeTransfer, model.InvRefTransfer, tf.ID, "库存调拨转入"); e != nil {
 			return e
 		}
 		return nil
 	})
 }
 
-// generateTransferID 生成调拨关联 ID（int64，纳秒时间戳，并发碰撞概率极低，足够唯一追溯）
-func generateTransferID() int64 {
-	return time.Now().UnixNano()
+// ListTransfers 调拨历史列表（附带仓库名/商品名）
+func (s *InventoryService) ListTransfers(c *gin.Context, q *model.ListTransferQuery) ([]TransferHistoryView, int64, error) {
+	page, size := q.Paginate()
+	list, total, err := s.repo.ListTransfers(c, page, size, q.FromWarehouseID, q.ToWarehouseID, q.ProductID)
+	if err != nil {
+		return nil, 0, err
+	}
+	views := make([]TransferHistoryView, 0, len(list))
+	for _, tf := range list {
+		v := TransferHistoryView{
+			ID:              tf.ID,
+			FromWarehouseID: tf.FromWarehouseID,
+			ToWarehouseID:   tf.ToWarehouseID,
+			ProductID:       tf.ProductID,
+			Quantity:        tf.Quantity,
+			Remark:          tf.Remark,
+			OperatorID:      tf.OperatorID,
+			OperatorName:    tf.OperatorName,
+			CreatedAt:       tf.CreatedAt.Format("2006-01-02 15:04:05"),
+		}
+		if w, _ := s.warehouseRepo.GetByID(c, tf.FromWarehouseID); w != nil {
+			v.FromWarehouseName = w.Name
+		}
+		if w, _ := s.warehouseRepo.GetByID(c, tf.ToWarehouseID); w != nil {
+			v.ToWarehouseName = w.Name
+		}
+		if p, _ := s.productRepo.GetByID(c, tf.ProductID); p != nil {
+			v.ProductName = p.Name
+			v.SKU = p.SKU
+		}
+		views = append(views, v)
+	}
+	return views, total, nil
 }

@@ -50,7 +50,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB) *Router {
 	userSvc := service.NewUserService(userRepo)
 	warehouseSvc := service.NewWarehouseService(warehouseRepo)
 	categorySvc := service.NewCategoryService(categoryRepo)
-	inventorySvc := service.NewInventoryService(inventoryRepo, warehouseRepo, productRepo)
+	inventorySvc := service.NewInventoryService(inventoryRepo, warehouseRepo, productRepo, userRepo)
 	customerSvc := service.NewCustomerService(customerRepo)
 	supplierSvc := service.NewSupplierService(supplierRepo)
 	purchaseSvc := service.NewPurchaseService(purchaseRepo, supplierRepo, warehouseRepo, productRepo, inventoryRepo)
@@ -175,6 +175,7 @@ func registerRoutes(
 			inventories.POST("/transfer", inventoryHandler.Transfer) // 库存调拨（跨仓库，原子操作）
 			inventories.GET("", inventoryHandler.List)              // 库存列表
 			inventories.GET("/history", inventoryHandler.History)   // 库存流水
+			inventories.GET("/transfers", inventoryHandler.TransferHistory) // 调拨历史
 		}
 
 		// 商品：管理员 / 经理

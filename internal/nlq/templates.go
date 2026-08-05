@@ -108,6 +108,30 @@ var templates = []QueryTemplate{
 		Params: []ParamSpec{{Name: "months", Type: ParamInt, Required: false, Default: 6, Prompt: "统计最近几个月，默认 6"}},
 	},
 	{
+		ID:          "transfer_recent",
+		Description: "最近的库存调拨记录（源仓→目标仓、商品、数量、备注、操作人）",
+		SQL: `SELECT it.id AS transfer_id, p.name AS product, fw.name AS from_warehouse, tw.name AS to_warehouse,
+		             it.quantity, it.remark, it.operator_name, it.created_at
+		      FROM inventory_transfers it
+		      JOIN products p ON p.id = it.product_id
+		      JOIN warehouses fw ON fw.id = it.from_warehouse_id
+		      JOIN warehouses tw ON tw.id = it.to_warehouse_id
+		      WHERE it.tenant_id = ? ORDER BY it.created_at DESC LIMIT ?`,
+		Params: []ParamSpec{{Name: "limit", Type: ParamInt, Required: false, Default: 20, Prompt: "取最近几条，默认 20"}},
+	},
+	{
+		ID:          "product_price_currency",
+		Description: "各商品的单价与货币单位（price 配 currency 货币枚举 code）",
+		SQL: `SELECT p.sku, p.name, p.price, p.currency, p.unit
+		      FROM products p WHERE p.tenant_id = ? ORDER BY p.id LIMIT ?`,
+		Params: []ParamSpec{{Name: "limit", Type: ParamInt, Required: false, Default: 50, Prompt: "取前几条，默认 50"}},
+	},
+	{
+		ID:          "currency_distribution",
+		Description: "不同货币单位的商品数量分布（按 currency 枚举 code 分组）",
+		SQL:         `SELECT p.currency, COUNT(*) AS product_count FROM products p WHERE p.tenant_id = ? GROUP BY p.currency`,
+	},
+	{
 		ID:          "overview",
 		Description: "档案数量概览（商品/客户/供应商/仓库/订单/采购单）",
 		SQL: `SELECT 'products' AS name, COUNT(*) AS value FROM products WHERE tenant_id = ?

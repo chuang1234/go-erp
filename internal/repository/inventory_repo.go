@@ -43,6 +43,10 @@ type InventoryRepository interface {
 	SumAvailableByProducts(c *gin.Context, productIDs []int64) (map[int64]int64, error)
 	// ListHistory 库存流水列表（可按仓库/商品过滤）
 	ListHistory(c *gin.Context, page, size int, warehouseID, productID int64) ([]model.InventoryHistory, int64, error)
+	// CreateTransferTx 在调用方提供的事务中写入一条调拨单（拿到自增 ID 后可作为流水 RefID 关联追溯）。
+	CreateTransferTx(tx *gorm.DB, c *gin.Context, t *model.InventoryTransfer) error
+	// ListTransfers 调拨历史列表（可按源仓/目标仓/商品过滤）
+	ListTransfers(c *gin.Context, page, size int, fromWarehouseID, toWarehouseID, productID int64) ([]model.InventoryTransfer, int64, error)
 }
 
 type inventoryRepositoryDB struct {
@@ -287,6 +291,44 @@ func (r *inventoryRepositoryDB) ListHistory(c *gin.Context, page, size int, ware
 	q := r.db.WithContext(c).Model(&model.InventoryHistory{}).Where("tenant_id = ?", context.TenantID(c))
 	if warehouseID > 0 {
 		q = q.Where("warehouse_id = ?", warehouseID)
+	}
+	if productID > 0 {
+		q = q.Where("product_id = ?", productID)
+	}
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if err := q.Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
+// CreateTransferTx 在调用方提供的事务中写入一条调拨单（不重复开启事务）。
+func (r *inventoryRepositoryDB) CreateTransferTx(tx *gorm.DB, c *gin.Context, t *model.InventoryTransfer) error {
+	tenantID := context.TenantID(c)
+	operatorID := int64(0)
+	if cur, ok := context.GetCurrentUser(c); ok {
+		operatorID = cur.UserID
+	}
+	t.TenantID = tenantID
+	t.OperatorID = operatorID
+	t.CreatedAt = time.Now()
+	return tx.WithContext(c).Create(t).Error
+}
+
+// ListTransfers 调拨历史列表（可按源仓/目标仓/商品过滤）
+func (r *inventoryRepositoryDB) ListTransfers(c *gin.Context, page, size int, fromWarehouseID, toWarehouseID, productID int64) ([]model.InventoryTransfer, int64, error) {
+	var (
+		list  []model.InventoryTransfer
+		total int64
+	)
+	q := r.db.WithContext(c).Model(&model.InventoryTransfer{}).Where("tenant_id = ?", context.TenantID(c))
+	if fromWarehouseID > 0 {
+		q = q.Where("from_warehouse_id = ?", fromWarehouseID)
+	}
+	if toWarehouseID > 0 {
+		q = q.Where("to_warehouse_id = ?", toWarehouseID)
 	}
 	if productID > 0 {
 		q = q.Where("product_id = ?", productID)

@@ -32,7 +32,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(
 		&model.Tenant{}, &model.User{}, &model.RefreshToken{},
 		&model.Warehouse{}, &model.Customer{}, &model.Category{}, &model.Product{},
-		&model.ProductWarehouse{}, &model.Inventory{}, &model.InventoryHistory{},
+		&model.ProductWarehouse{}, &model.Inventory{}, &model.InventoryHistory{}, &model.InventoryTransfer{},
 		&model.Order{}, &model.OrderItem{}, &model.OrderHistory{},
 		&model.Supplier{}, &model.PurchaseOrder{}, &model.PurchaseOrderItem{},
 	); err != nil {
@@ -141,7 +141,7 @@ func TestInventoryTransferAtomic(t *testing.T) {
 
 	invRepo := repository.NewInventoryRepositoryDB(db)
 	svc := service.NewInventoryService(invRepo,
-		repository.NewWarehouseRepositoryDB(db), repository.NewProductRepositoryDB(db))
+		repository.NewWarehouseRepositoryDB(db), repository.NewProductRepositoryDB(db), repository.NewUserRepositoryDB(db))
 
 	// 正常调拨 30：A 100->70，B 0->30
 	if err := svc.Transfer(testCtx(1, 1), &model.TransferRequest{
@@ -185,7 +185,7 @@ func TestInventoryTransferSameWarehouse(t *testing.T) {
 
 	invRepo := repository.NewInventoryRepositoryDB(db)
 	svc := service.NewInventoryService(invRepo,
-		repository.NewWarehouseRepositoryDB(db), repository.NewProductRepositoryDB(db))
+		repository.NewWarehouseRepositoryDB(db), repository.NewProductRepositoryDB(db), repository.NewUserRepositoryDB(db))
 
 	if err := svc.Transfer(testCtx(1, 1), &model.TransferRequest{
 		FromWarehouseID: 1, ToWarehouseID: 1, ProductID: 1, Quantity: 10,

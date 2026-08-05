@@ -278,6 +278,30 @@ export interface TransferInventoryRequest {
   remark?: string
 }
 
+// 调拨历史记录（后端 InventoryTransfer 视图）
+export interface TransferHistoryView {
+  id: number
+  fromWarehouseId: number
+  fromWarehouseName: string
+  toWarehouseId: number
+  toWarehouseName: string
+  productId: number
+  productName: string
+  sku: string
+  quantity: number
+  remark: string
+  operatorId: number
+  operatorName: string
+  createdAt: string
+}
+
+// 调拨历史查询参数
+export interface ListTransferQuery extends ListQuery {
+  fromWarehouseId?: number
+  toWarehouseId?: number
+  productId?: number
+}
+
 // ---------- 订单 ----------
 export interface OrderItem {
   id: number

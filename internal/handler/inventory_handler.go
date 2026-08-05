@@ -97,3 +97,19 @@ func (h *InventoryHandler) Transfer(c *gin.Context) {
 	}
 	response.OKWithMsg(c, "调拨成功", nil)
 }
+
+// TransferHistory 调拨历史列表（可按源仓/目标仓/商品过滤）
+// GET /api/v1/inventories/transfers?page=1&size=10&fromWarehouseId=&toWarehouseId=&productId=
+func (h *InventoryHandler) TransferHistory(c *gin.Context) {
+	var query model.ListTransferQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
+		return
+	}
+	list, total, err := h.svc.ListTransfers(c, &query)
+	if err != nil {
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OKPage(c, list, total, query.Page, query.Size)
+}

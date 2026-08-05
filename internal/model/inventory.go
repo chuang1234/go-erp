@@ -58,6 +58,22 @@ type InventoryHistory struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
+// InventoryTransfer 库存调拨单（一次调拨一条记录，便于查询历史与追溯）
+// 与库存流水 InventoryHistory 互补：流水记录每笔可用库存变动（转出/转入两笔），
+// 本表是一条业务维度的调拨记录（源仓→目标仓、商品、数量、备注、操作人）。
+type InventoryTransfer struct {
+	ID              int64          `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
+	TenantID        int64          `json:"tenantId" gorm:"index;not null;comment:租户ID(多租户隔离)"`
+	FromWarehouseID int64          `json:"fromWarehouseId" gorm:"index;not null;comment:源仓库ID"`
+	ToWarehouseID   int64          `json:"toWarehouseId" gorm:"index;not null;comment:目标仓库ID"`
+	ProductID       int64          `json:"productId" gorm:"index;not null;comment:商品ID"`
+	Quantity        int64          `json:"quantity" gorm:"not null;comment:调拨数量"`
+	Remark          string         `json:"remark" gorm:"size:200;comment:备注"`
+	OperatorID      int64          `json:"operatorId" gorm:"comment:操作人"`
+	OperatorName    string         `json:"operatorName" gorm:"size:64;comment:操作人姓名(快照)"`
+	CreatedAt       time.Time      `json:"createdAt"`
+}
+
 // CreateInventoryRequest 入库/调整请求
 type CreateInventoryRequest struct {
 	WarehouseID int64  `json:"warehouseId" binding:"required"`
@@ -88,4 +104,12 @@ type ListHistoryQuery struct {
 	ListQuery
 	WarehouseID int64 `json:"warehouseId" form:"warehouseId"`
 	ProductID   int64 `json:"productId" form:"productId"`
+}
+
+// ListTransferQuery 调拨历史查询（可按源仓/目标仓/商品过滤）
+type ListTransferQuery struct {
+	ListQuery
+	FromWarehouseID int64 `json:"fromWarehouseId" form:"fromWarehouseId"`
+	ToWarehouseID   int64 `json:"toWarehouseId" form:"toWarehouseId"`
+	ProductID       int64 `json:"productId" form:"productId"`
 }
