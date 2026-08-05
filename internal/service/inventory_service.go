@@ -80,8 +80,7 @@ func (s *InventoryService) Adjust(c *gin.Context, warehouseID, productID, delta 
 
 // List 库存列表（附带名称）
 func (s *InventoryService) List(c *gin.Context, q *model.ListInventoryQuery) ([]InventoryView, int64, error) {
-	page, size := q.Paginate()
-	list, total, err := s.repo.List(c, page, size, q.WarehouseID, q.ProductID)
+	list, total, err := s.repo.List(c, q)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -108,8 +107,7 @@ func (s *InventoryService) List(c *gin.Context, q *model.ListInventoryQuery) ([]
 
 // ListHistory 库存流水列表（附带名称）
 func (s *InventoryService) ListHistory(c *gin.Context, q *model.ListHistoryQuery) ([]InventoryHistoryView, int64, error) {
-	page, size := q.Paginate()
-	list, total, err := s.repo.ListHistory(c, page, size, q.WarehouseID, q.ProductID)
+	list, total, err := s.repo.ListHistory(c, q)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -227,8 +225,7 @@ func (s *InventoryService) Transfer(c *gin.Context, req *model.TransferRequest) 
 
 // ListTransfers 调拨历史列表（附带仓库名/商品名）
 func (s *InventoryService) ListTransfers(c *gin.Context, q *model.ListTransferQuery) ([]TransferHistoryView, int64, error) {
-	page, size := q.Paginate()
-	list, total, err := s.repo.ListTransfers(c, page, size, q.FromWarehouseID, q.ToWarehouseID, q.ProductID)
+	list, total, err := s.repo.ListTransfers(c, q)
 	if err != nil {
 		return nil, 0, err
 	}

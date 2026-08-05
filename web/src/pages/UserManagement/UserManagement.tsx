@@ -1,10 +1,13 @@
 import { useEffect, useState, useCallback } from 'react'
 import { Table, Button, Space, Modal, Form, Input, Select, message, Popconfirm, Tag, Card } from 'antd'
 import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
-import type { ColumnsType } from 'antd/es/table'
+import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import { getUserList, createUser, updateUser, deleteUser } from '@/api'
 import type { SafeUser, CreateUserRequest, UpdateUserRequest, ListQuery } from '@/types'
 import { useTranslation } from '@/i18n'
+import { SearchForm } from '@/components/SearchForm'
+import type { SearchField } from '@/components/SearchForm'
+import { buildOrder } from '@/utils/tableSort'
 import dayjs from 'dayjs'
 import './UserManagement.less'
 
@@ -15,7 +18,7 @@ export default function UserManagement() {
   const [data, setData] = useState<SafeUser[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState<ListQuery>({ page: 1, size: 10 })
+  const [query, setQuery] = useState<ListQuery & Record<string, unknown>>({ page: 1, size: 10 })
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<SafeUser | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -37,6 +40,29 @@ export default function UserManagement() {
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  const roleOptions: SearchField['options'] = Object.entries(ROLE_LABEL).map(([value, key]) => ({
+    value,
+    label: t(key),
+  }))
+
+  const statusOptions: SearchField['options'] = [
+    { label: t('common.enabled'), value: 1 },
+    { label: t('common.disabled'), value: 0 },
+  ]
+
+  const fields: SearchField[] = [
+    { name: 'username', label: t('common.username'), type: 'input', placeholder: t('common.username') },
+    { name: 'name', label: t('common.personName'), type: 'input', placeholder: t('common.personName') },
+    { name: 'role', label: t('common.role'), type: 'select', options: roleOptions },
+    { name: 'status', label: t('common.status'), type: 'select', options: statusOptions },
+    { name: 'createdAt', label: t('common.createdAt'), type: 'dateRange' },
+    { name: 'updatedAt', label: t('common.updatedAt'), type: 'dateRange' },
+  ]
+
+  const handleSearch = (values: Record<string, unknown>) => {
+    setQuery((prev) => ({ page: 1, size: prev.size, ...values }))
+  }
 
   const openAdd = () => {
     setEditing(null)
@@ -127,6 +153,8 @@ export default function UserManagement() {
     {
       title: t('common.createdAt'),
       dataIndex: 'createdAt',
+      key: 'createdAt',
+      sorter: true,
       width: 170,
       render: (t2: string) => (t2 ? dayjs(t2).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
@@ -162,19 +190,27 @@ export default function UserManagement() {
           </Button>
         </Space>
       </div>
+      <SearchForm fields={fields} onSearch={handleSearch} loading={loading} />
       <Card>
         <Table
           rowKey="id"
           columns={columns}
           dataSource={data}
           loading={loading}
+          onChange={(pag: TablePaginationConfig, _filters, sorter) => {
+            setQuery((prev) => ({
+              ...prev,
+              page: pag.current ?? 1,
+              size: pag.pageSize ?? 10,
+              order: buildOrder(sorter),
+            }))
+          }}
           pagination={{
             current: query.page,
             pageSize: query.size,
             total,
             showSizeChanger: true,
             showTotal: (total) => t('common.totalItems', { total }),
-            onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>

@@ -60,6 +60,21 @@ type Order struct {
 	Items         []OrderItem    `json:"items" gorm:"foreignKey:OrderID;constraint:OnDelete:CASCADE"`
 }
 
+// OrderListQuery 订单列表查询条件（orderNo/customerName 模糊，status/warehouseId/region/customerId 精确，createdAt/updatedAt 区间）
+type OrderListQuery struct {
+	ListQuery
+	OrderNo        string `form:"orderNo"`
+	Status         string `form:"status"`
+	CustomerName   string `form:"customerName"`
+	WarehouseID    int64  `form:"warehouseId"`
+	Region         string `form:"region"`
+	CustomerID     int64  `form:"customerId"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
+	UpdatedAtStart string `form:"updatedAtStart"`
+	UpdatedAtEnd   string `form:"updatedAtEnd"`
+}
+
 // OrderItem 订单明细（快照商品价格）
 type OrderItem struct {
 	ID          int64     `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`

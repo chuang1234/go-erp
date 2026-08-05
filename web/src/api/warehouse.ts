@@ -8,7 +8,7 @@ import type {
 } from '@/types'
 
 // 仓库列表（管理员 / 经理）
-export function getWarehouseList(params: ListQuery) {
+export function getWarehouseList(params: ListQuery & Record<string, unknown>) {
   return request.get<any, { data: PageResult<Warehouse> }>('/warehouses', { params })
 }
 

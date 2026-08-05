@@ -8,7 +8,7 @@ import type {
 } from '@/types'
 
 // 供应商列表（管理员 / 经理）
-export function getSupplierList(params: ListQuery) {
+export function getSupplierList(params: ListQuery & Record<string, unknown>) {
   return request.get<any, { data: PageResult<Supplier> }>('/suppliers', { params })
 }
 

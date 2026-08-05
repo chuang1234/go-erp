@@ -92,24 +92,32 @@ type TransferRequest struct {
 	Remark          string `json:"remark"`
 }
 
-// ListInventoryQuery 库存列表查询（可按仓库/商品过滤）
+// ListInventoryQuery 库存列表查询（可按仓库/商品过滤，createdAt/updatedAt 区间）
 type ListInventoryQuery struct {
 	ListQuery
-	WarehouseID int64 `json:"warehouseId" form:"warehouseId"`
-	ProductID   int64 `json:"productId" form:"productId"`
+	WarehouseID    int64  `json:"warehouseId" form:"warehouseId"`
+	ProductID      int64  `json:"productId" form:"productId"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
+	UpdatedAtStart string `form:"updatedAtStart"`
+	UpdatedAtEnd   string `form:"updatedAtEnd"`
 }
 
-// ListHistoryQuery 库存流水查询
+// ListHistoryQuery 库存流水查询（createdAt 区间）
 type ListHistoryQuery struct {
 	ListQuery
-	WarehouseID int64 `json:"warehouseId" form:"warehouseId"`
-	ProductID   int64 `json:"productId" form:"productId"`
+	WarehouseID    int64  `json:"warehouseId" form:"warehouseId"`
+	ProductID      int64  `json:"productId" form:"productId"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
 }
 
-// ListTransferQuery 调拨历史查询（可按源仓/目标仓/商品过滤）
+// ListTransferQuery 调拨历史查询（可按源仓/目标仓/商品过滤，createdAt 区间）
 type ListTransferQuery struct {
 	ListQuery
-	FromWarehouseID int64 `json:"fromWarehouseId" form:"fromWarehouseId"`
-	ToWarehouseID   int64 `json:"toWarehouseId" form:"toWarehouseId"`
-	ProductID       int64 `json:"productId" form:"productId"`
+	FromWarehouseID int64  `json:"fromWarehouseId" form:"fromWarehouseId"`
+	ToWarehouseID   int64  `json:"toWarehouseId" form:"toWarehouseId"`
+	ProductID       int64  `json:"productId" form:"productId"`
+	CreatedAtStart  string `json:"createdAtStart" form:"createdAtStart"`
+	CreatedAtEnd    string `json:"createdAtEnd" form:"createdAtEnd"`
 }

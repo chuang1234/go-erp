@@ -16,7 +16,11 @@ import type {
   ListTransferQuery,
 } from '@/types'
 import { useTranslation } from '@/i18n'
+import { SearchForm } from '@/components/SearchForm'
+import type { SearchField } from '@/components/SearchForm'
 import { formatProductPrice } from '@/utils/productEnums'
+import { buildOrder } from '@/utils/tableSort'
+import type { TablePaginationConfig } from 'antd/es/table'
 import './InventoryTransfer.less'
 
 export default function InventoryTransfer() {
@@ -128,10 +132,6 @@ export default function InventoryTransfer() {
     setCurrentStock(null)
   }
 
-  const onHistoryFilter = (patch: Partial<ListTransferQuery>) => {
-    setHistoryQuery((q) => ({ ...q, ...patch, page: 1 }))
-  }
-
   const warehouseOptions = warehouses.map((w) => ({
     value: w.id,
     label: `${w.name}（${w.salesRegions || t('common.noRegion')}）`,
@@ -140,6 +140,25 @@ export default function InventoryTransfer() {
     value: p.id,
     label: `${p.name}（${formatProductPrice(p.price, p.currency)}）`,
   }))
+
+  const fields: SearchField[] = [
+    { name: 'fromWarehouseId', label: t('inventory.fromWarehouse'), type: 'select', options: warehouseOptions },
+    { name: 'toWarehouseId', label: t('inventory.toWarehouse'), type: 'select', options: warehouseOptions },
+    { name: 'productId', label: t('common.product'), type: 'select', options: productOptions },
+    { name: 'createdAt', label: t('common.createdAt'), type: 'dateRange' },
+  ]
+
+  const handleSearch = (values: Record<string, unknown>) => {
+    setHistoryQuery((prev) => {
+      const next: ListTransferQuery = { page: 1, size: prev.size }
+      if (typeof values.fromWarehouseId === 'number') next.fromWarehouseId = values.fromWarehouseId
+      if (typeof values.toWarehouseId === 'number') next.toWarehouseId = values.toWarehouseId
+      if (typeof values.productId === 'number') next.productId = values.productId
+      if (typeof values.createdAtStart === 'string') next.createdAtStart = values.createdAtStart
+      if (typeof values.createdAtEnd === 'string') next.createdAtEnd = values.createdAtEnd
+      return next
+    })
+  }
 
   const columns = [
     { title: t('inventory.transferNo'), dataIndex: 'id', width: 90 },
@@ -182,7 +201,7 @@ export default function InventoryTransfer() {
       width: 110,
       render: (_: unknown, r: TransferHistoryView) => r.operatorName || r.operatorId,
     },
-    { title: t('inventory.transferTime'), dataIndex: 'createdAt', width: 170 },
+    { title: t('inventory.transferTime'), dataIndex: 'createdAt', key: 'createdAt', sorter: true, width: 170 },
   ]
 
   return (
@@ -287,34 +306,7 @@ export default function InventoryTransfer() {
           </Button>
         }
       >
-        <Space className="history-filters" wrap>
-          <Select
-            allowClear
-            placeholder={t('inventory.filterByFromWarehouse')}
-            style={{ width: 220 }}
-            options={warehouseOptions}
-            value={historyQuery.fromWarehouseId}
-            onChange={(v) => onHistoryFilter({ fromWarehouseId: v })}
-          />
-          <Select
-            allowClear
-            placeholder={t('inventory.filterByToWarehouse')}
-            style={{ width: 220 }}
-            options={warehouseOptions}
-            value={historyQuery.toWarehouseId}
-            onChange={(v) => onHistoryFilter({ toWarehouseId: v })}
-          />
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder={t('inventory.filterByProduct')}
-            style={{ width: 240 }}
-            options={productOptions}
-            value={historyQuery.productId}
-            onChange={(v) => onHistoryFilter({ productId: v })}
-          />
-        </Space>
+        <SearchForm fields={fields} onSearch={handleSearch} loading={historyLoading} />
 
         <Table<TransferHistoryView>
           rowKey="id"
@@ -323,13 +315,20 @@ export default function InventoryTransfer() {
           dataSource={history}
           columns={columns}
           locale={{ emptyText: t('inventory.transferHistoryEmpty') }}
+          onChange={(pag: TablePaginationConfig, _filters, sorter) => {
+            setHistoryQuery((prev) => ({
+              ...prev,
+              page: pag.current ?? 1,
+              size: pag.pageSize ?? 10,
+              order: buildOrder(sorter),
+            }))
+          }}
           pagination={{
             current: historyQuery.page,
             pageSize: historyQuery.size,
             total: historyTotal,
             showSizeChanger: true,
             showTotal: (total) => t('common.totalItems', { total }),
-            onChange: (p, s) => setHistoryQuery((q) => ({ ...q, page: p, size: s })),
           }}
         />
       </Card>

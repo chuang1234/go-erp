@@ -5,8 +5,15 @@ import type { ColumnsType } from 'antd/es/table'
 import { getCategoryList, createCategory, updateCategory, deleteCategory } from '@/api'
 import type { Category, CreateCategoryRequest, UpdateCategoryRequest } from '@/types'
 import { useTranslation } from '@/i18n'
+import { SearchForm } from '@/components/SearchForm'
+import type { SearchField } from '@/components/SearchForm'
 import dayjs from 'dayjs'
+import isSameOrAfter from 'dayjs/plugin/isSameOrAfter'
+import isSameOrBefore from 'dayjs/plugin/isSameOrBefore'
 import './Category.less'
+
+dayjs.extend(isSameOrAfter)
+dayjs.extend(isSameOrBefore)
 
 interface CatNode extends Category {
   children?: CatNode[]
@@ -61,6 +68,23 @@ export default function Category() {
   const [editing, setEditing] = useState<Category | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [form] = Form.useForm()
+  const [filters, setFilters] = useState<Record<string, unknown>>({})
+
+  const statusOptions: SearchField['options'] = [
+    { label: t('common.enabled'), value: 1 },
+    { label: t('common.disabled'), value: 0 },
+  ]
+
+  const fields: SearchField[] = [
+    { name: 'name', label: t('category.name'), type: 'input', placeholder: t('category.namePlaceholder') },
+    { name: 'status', label: t('common.status'), type: 'select', options: statusOptions },
+    { name: 'createdAt', label: t('common.createdAt'), type: 'dateRange' },
+    { name: 'updatedAt', label: t('common.updatedAt'), type: 'dateRange' },
+  ]
+
+  const handleSearch = (values: Record<string, unknown>) => {
+    setFilters(values)
+  }
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -79,7 +103,25 @@ export default function Category() {
     loadData()
   }, [loadData])
 
-  const treeData = useMemo(() => buildTree(allList), [allList])
+  const filteredList = useMemo(() => {
+    const name = filters.name as string | undefined
+    const status = filters.status as number | undefined
+    const createdAtStart = filters.createdAtStart as string | undefined
+    const createdAtEnd = filters.createdAtEnd as string | undefined
+    const updatedAtStart = filters.updatedAtStart as string | undefined
+    const updatedAtEnd = filters.updatedAtEnd as string | undefined
+    return allList.filter((c) => {
+      if (name && !c.name.includes(name)) return false
+      if (status !== undefined && c.status !== status) return false
+      if (createdAtStart && !dayjs(c.createdAt).isSameOrAfter(dayjs(createdAtStart), 'day')) return false
+      if (createdAtEnd && !dayjs(c.createdAt).isSameOrBefore(dayjs(createdAtEnd), 'day')) return false
+      if (updatedAtStart && !dayjs(c.updatedAt).isSameOrAfter(dayjs(updatedAtStart), 'day')) return false
+      if (updatedAtEnd && !dayjs(c.updatedAt).isSameOrBefore(dayjs(updatedAtEnd), 'day')) return false
+      return true
+    })
+  }, [allList, filters])
+
+  const treeData = useMemo(() => buildTree(filteredList), [filteredList])
   const parentOptions = useMemo<ParentOption[]>(
     () => [{ title: t('category.parentTopLevel'), value: 0, key: 0 }, ...toParentOptions(treeData, editing?.id)],
     [treeData, editing, t],
@@ -154,6 +196,8 @@ export default function Category() {
     {
       title: t('common.createdAt'),
       dataIndex: 'createdAt',
+      key: 'createdAt',
+      sorter: (a: Category, b: Category) => dayjs(a.createdAt).valueOf() - dayjs(b.createdAt).valueOf(),
       width: 170,
       render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
@@ -189,6 +233,7 @@ export default function Category() {
           </Button>
         </Space>
       </div>
+      <SearchForm fields={fields} onSearch={handleSearch} loading={loading} />
       <Card>
         <Table
           rowKey="id"

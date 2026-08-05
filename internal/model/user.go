@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -28,6 +29,19 @@ type User struct {
 	CreatedAt time.Time      `json:"createdAt"`
 	UpdatedAt time.Time      `json:"updatedAt"`
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
+}
+
+// UserListQuery 用户列表查询条件（username/name 模糊，role/status 精确，createdAt/updatedAt 区间）
+type UserListQuery struct {
+	ListQuery
+	Username       string `form:"username"`
+	Name           string `form:"name"`
+	Role           string `form:"role"`
+	Status         *int   `form:"status"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
+	UpdatedAtStart string `form:"updatedAtStart"`
+	UpdatedAtEnd   string `form:"updatedAtEnd"`
 }
 
 // SafeUser 对外暴露的用户信息（不含密码）。
@@ -105,4 +119,35 @@ func (q *ListQuery) Paginate() (int, int) {
 		q.Size = 100
 	}
 	return q.Page, q.Size
+}
+
+// OrderBy 将前端传入的 order 解析为安全的 ORDER BY 子句，避免 SQL 注入。
+// order 形如 "created_at desc" 或 "created_at:desc"，多个字段以逗号分隔；
+// 仅允许白名单内的列（allowed 的 key 为传入列名，value 为真实列名，可避免暴露表结构）。
+// 若解析为空或不合法，回退到 def（如 "id DESC"）。
+func (q *ListQuery) OrderBy(allowed map[string]string, def string) string {
+	raw := strings.TrimSpace(q.Order)
+	if raw == "" {
+		return def
+	}
+	var parts []string
+	for _, seg := range strings.Split(raw, ",") {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			continue
+		}
+		fields := strings.Fields(seg)
+		col := fields[0]
+		dir := "ASC"
+		if len(fields) > 1 && strings.EqualFold(fields[1], "desc") {
+			dir = "DESC"
+		}
+		if real, ok := allowed[col]; ok {
+			parts = append(parts, real+" "+dir)
+		}
+	}
+	if len(parts) == 0 {
+		return def
+	}
+	return strings.Join(parts, ", ")
 }

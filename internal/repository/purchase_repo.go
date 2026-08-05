@@ -22,7 +22,7 @@ type PurchaseRepository interface {
 	// 否则会另开连接（脱离事务视图，且在单连接场景下直接死锁）。
 	GetStatusTx(tx *gorm.DB, c *gin.Context, id int64) (string, error)
 	Delete(c *gin.Context, id int64) error
-	List(c *gin.Context, page, size int) ([]model.PurchaseOrder, int64, error)
+	List(c *gin.Context, q *model.PurchaseListQuery) ([]model.PurchaseOrder, int64, error)
 }
 
 type purchaseRepositoryDB struct {
@@ -111,16 +111,45 @@ func (r *purchaseRepositoryDB) Delete(c *gin.Context, id int64) error {
 	})
 }
 
-func (r *purchaseRepositoryDB) List(c *gin.Context, page, size int) ([]model.PurchaseOrder, int64, error) {
+func (r *purchaseRepositoryDB) List(c *gin.Context, q *model.PurchaseListQuery) ([]model.PurchaseOrder, int64, error) {
+	page, size := q.Paginate()
 	var (
 		list  []model.PurchaseOrder
 		total int64
 	)
-	if err := r.db.WithContext(c).Model(&model.PurchaseOrder{}).Where("tenant_id = ?", context.TenantID(c)).Count(&total).Error; err != nil {
+	db := r.db.WithContext(c).Model(&model.PurchaseOrder{}).Where("tenant_id = ?", context.TenantID(c))
+	if q.OrderNo != "" {
+		db = db.Where("order_no LIKE ?", "%"+q.OrderNo+"%")
+	}
+	if q.Status != "" {
+		db = db.Where("status = ?", q.Status)
+	}
+	if q.SupplierName != "" {
+		db = db.Where("supplier_name LIKE ?", "%"+q.SupplierName+"%")
+	}
+	if q.CreatedAtStart != "" {
+		db = db.Where("DATE(created_at) >= ?", q.CreatedAtStart)
+	}
+	if q.CreatedAtEnd != "" {
+		db = db.Where("DATE(created_at) <= ?", q.CreatedAtEnd)
+	}
+	if q.UpdatedAtStart != "" {
+		db = db.Where("DATE(updated_at) >= ?", q.UpdatedAtStart)
+	}
+	if q.UpdatedAtEnd != "" {
+		db = db.Where("DATE(updated_at) <= ?", q.UpdatedAtEnd)
+	}
+	if q.WarehouseID > 0 {
+		db = db.Where("warehouse_id = ?", q.WarehouseID)
+	}
+	if q.SupplierID > 0 {
+		db = db.Where("supplier_id = ?", q.SupplierID)
+	}
+	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := r.db.WithContext(c).Where("tenant_id = ?", context.TenantID(c)).
-		Preload("Items").Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+	allowed := map[string]string{"id": "id", "created_at": "created_at", "updated_at": "updated_at"}
+	if err := db.Preload("Items").Order(q.OrderBy(allowed, "id DESC")).Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil

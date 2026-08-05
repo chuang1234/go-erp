@@ -56,7 +56,7 @@ func (h *CategoryHandler) GetByID(c *gin.Context) {
 // List 获取目录列表（分页）
 // GET /api/v1/categories?page=1&size=10
 func (h *CategoryHandler) List(c *gin.Context) {
-	var query model.ListQuery
+	var query model.CategoryListQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
 		return

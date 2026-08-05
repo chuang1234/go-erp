@@ -1,0 +1,27 @@
+.search-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 12px;
+  column-gap: 8px;
+  margin-bottom: 16px;
+  padding: 16px;
+  background: #fafafa;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+
+  .search-form-item {
+    margin-bottom: 0 !important;
+    margin-right: 0 !important;
+  }
+
+  .search-form-actions {
+    margin-left: auto;
+  }
+}
+
+// 暗色主题
+[data-theme='dark'] .search-form {
+  background: #1f1f1f;
+  border-color: #303030;
+}

@@ -28,6 +28,20 @@ type Product struct {
 	DeletedAt        gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 }
 
+// ProductListQuery 商品列表查询条件（name/sku 模糊，categoryId/warehouseId/status 精确，createdAt/updatedAt 区间）
+type ProductListQuery struct {
+	ListQuery
+	Name           string  `form:"name"`
+	SKU            string  `form:"sku"`
+	CategoryID     *int64  `form:"categoryId"`
+	WarehouseID    *int64  `form:"warehouseId"`
+	Status         *int    `form:"status"`
+	CreatedAtStart string  `form:"createdAtStart"`
+	CreatedAtEnd   string  `form:"createdAtEnd"`
+	UpdatedAtStart string  `form:"updatedAtStart"`
+	UpdatedAtEnd   string  `form:"updatedAtEnd"`
+}
+
 // CreateProductRequest 创建商品请求
 type CreateProductRequest struct {
 	SKU              string  `json:"sku"`

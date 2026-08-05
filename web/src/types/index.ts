@@ -300,6 +300,8 @@ export interface ListTransferQuery extends ListQuery {
   fromWarehouseId?: number
   toWarehouseId?: number
   productId?: number
+  createdAtStart?: string
+  createdAtEnd?: string
 }
 
 // ---------- 订单 ----------

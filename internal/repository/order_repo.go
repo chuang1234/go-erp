@@ -19,7 +19,7 @@ type OrderRepository interface {
 	UpdateStatus(c *gin.Context, id int64, status string) error
 	UpdateStatusTx(c *gin.Context, tx *gorm.DB, id int64, status string) error
 	Delete(c *gin.Context, id int64) error
-	List(c *gin.Context, page, size int) ([]model.Order, int64, error)
+	List(c *gin.Context, q *model.OrderListQuery) ([]model.Order, int64, error)
 	// CreateHistory 写入一条订单修改历史
 	CreateHistory(c *gin.Context, h *model.OrderHistory) error
 	// ListHistory 订单修改历史列表（可按订单/操作类型过滤）
@@ -102,16 +102,48 @@ func (r *orderRepositoryDB) Delete(c *gin.Context, id int64) error {
 	})
 }
 
-func (r *orderRepositoryDB) List(c *gin.Context, page, size int) ([]model.Order, int64, error) {
+func (r *orderRepositoryDB) List(c *gin.Context, q *model.OrderListQuery) ([]model.Order, int64, error) {
+	page, size := q.Paginate()
 	var (
 		list  []model.Order
 		total int64
 	)
-	if err := r.db.WithContext(c).Model(&model.Order{}).Where("tenant_id = ?", context.TenantID(c)).Count(&total).Error; err != nil {
+	db := r.db.WithContext(c).Model(&model.Order{}).Where("tenant_id = ?", context.TenantID(c))
+	if q.OrderNo != "" {
+		db = db.Where("order_no LIKE ?", "%"+q.OrderNo+"%")
+	}
+	if q.Status != "" {
+		db = db.Where("status = ?", q.Status)
+	}
+	if q.CustomerName != "" {
+		db = db.Where("customer_name LIKE ?", "%"+q.CustomerName+"%")
+	}
+	if q.CreatedAtStart != "" {
+		db = db.Where("DATE(created_at) >= ?", q.CreatedAtStart)
+	}
+	if q.CreatedAtEnd != "" {
+		db = db.Where("DATE(created_at) <= ?", q.CreatedAtEnd)
+	}
+	if q.UpdatedAtStart != "" {
+		db = db.Where("DATE(updated_at) >= ?", q.UpdatedAtStart)
+	}
+	if q.UpdatedAtEnd != "" {
+		db = db.Where("DATE(updated_at) <= ?", q.UpdatedAtEnd)
+	}
+	if q.WarehouseID > 0 {
+		db = db.Where("warehouse_id = ?", q.WarehouseID)
+	}
+	if q.Region != "" {
+		db = db.Where("region = ?", q.Region)
+	}
+	if q.CustomerID > 0 {
+		db = db.Where("customer_id = ?", q.CustomerID)
+	}
+	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := r.db.WithContext(c).Where("tenant_id = ?", context.TenantID(c)).
-		Preload("Items").Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+	allowed := map[string]string{"id": "id", "created_at": "created_at", "updated_at": "updated_at"}
+	if err := db.Preload("Items").Order(q.OrderBy(allowed, "id DESC")).Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil

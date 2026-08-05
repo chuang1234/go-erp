@@ -110,7 +110,6 @@ func (s *CustomerService) Delete(c *gin.Context, id int64) error {
 	return s.repo.Delete(c, id)
 }
 
-func (s *CustomerService) List(c *gin.Context, query *model.ListQuery) ([]model.Customer, int64, error) {
-	page, size := query.Paginate()
-	return s.repo.List(c, page, size)
+func (s *CustomerService) List(c *gin.Context, query *model.CustomerListQuery) ([]model.Customer, int64, error) {
+	return s.repo.List(c, query)
 }

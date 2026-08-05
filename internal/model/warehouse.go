@@ -25,6 +25,18 @@ type Warehouse struct {
 	DeletedAt    gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 }
 
+// WarehouseListQuery 仓库列表查询条件（name 模糊，status 精确，region 精确，createdAt/updatedAt 区间）
+type WarehouseListQuery struct {
+	ListQuery
+	Name           string `form:"name"`
+	Region         string `form:"region"`
+	Status         *int   `form:"status"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
+	UpdatedAtStart string `form:"updatedAtStart"`
+	UpdatedAtEnd   string `form:"updatedAtEnd"`
+}
+
 // CreateWarehouseRequest 创建仓库请求
 type CreateWarehouseRequest struct {
 	Name         string `json:"name" binding:"required"`

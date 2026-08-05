@@ -151,9 +151,8 @@ func (s *ProductService) Delete(c *gin.Context, id int64) error {
 	return s.repo.Delete(c, id)
 }
 
-func (s *ProductService) List(c *gin.Context, query *model.ListQuery) ([]model.Product, int64, error) {
-	page, size := query.Paginate()
-	list, total, err := s.repo.List(c, page, size)
+func (s *ProductService) List(c *gin.Context, query *model.ProductListQuery) ([]model.Product, int64, error) {
+	list, total, err := s.repo.List(c, query)
 	if err != nil {
 		return nil, 0, err
 	}

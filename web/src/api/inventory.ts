@@ -21,12 +21,12 @@ export function transferInventory(data: TransferInventoryRequest) {
 }
 
 // 库存列表（可按 warehouseId / productId 过滤）
-export function getInventoryList(params: ListQuery & { warehouseId?: number; productId?: number }) {
+export function getInventoryList(params: ListQuery & Record<string, unknown>) {
   return request.get<any, { data: PageResult<InventoryView> }>('/inventories', { params })
 }
 
 // 库存流水列表（可按 warehouseId / productId 过滤）
-export function getInventoryHistory(params: ListQuery & { warehouseId?: number; productId?: number }) {
+export function getInventoryHistory(params: ListQuery & Record<string, unknown>) {
   return request.get<any, { data: PageResult<InventoryHistoryView> }>('/inventories/history', { params })
 }
 

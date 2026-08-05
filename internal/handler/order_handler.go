@@ -57,7 +57,7 @@ func (h *OrderHandler) GetByID(c *gin.Context) {
 // List 获取订单列表（分页，含明细）
 // GET /api/v1/orders?page=1&size=10
 func (h *OrderHandler) List(c *gin.Context) {
-	var query model.ListQuery
+	var query model.OrderListQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
 		return

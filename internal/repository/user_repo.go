@@ -16,5 +16,5 @@ type UserRepository interface {
 	GetByEmail(c *gin.Context, email string) (*model.User, error)
 	Update(c *gin.Context, user *model.User) error
 	Delete(c *gin.Context, id int64) error
-	List(c *gin.Context, page, size int) ([]model.User, int64, error)
+	List(c *gin.Context, q *model.UserListQuery) ([]model.User, int64, error)
 }

@@ -8,7 +8,7 @@ import type {
 } from '@/types'
 
 // 用户列表（仅管理员）
-export function getUserList(params: ListQuery) {
+export function getUserList(params: ListQuery & Record<string, unknown>) {
   return request.get<any, { data: PageResult<SafeUser> }>('/users', { params })
 }
 

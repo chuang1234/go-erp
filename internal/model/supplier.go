@@ -23,6 +23,18 @@ type Supplier struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 }
 
+// SupplierListQuery 供应商列表查询条件（name/code 模糊，status 精确，createdAt/updatedAt 区间）
+type SupplierListQuery struct {
+	ListQuery
+	Name           string `form:"name"`
+	Code           string `form:"code"`
+	Status         *int   `form:"status"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
+	UpdatedAtStart string `form:"updatedAtStart"`
+	UpdatedAtEnd   string `form:"updatedAtEnd"`
+}
+
 // CreateSupplierRequest 创建供应商请求
 type CreateSupplierRequest struct {
 	Name    string `json:"name" binding:"required"`

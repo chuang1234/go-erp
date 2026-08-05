@@ -17,7 +17,7 @@ import {
   Divider,
 } from 'antd'
 import { PlusOutlined, ReloadOutlined, DeleteOutlined, EyeOutlined, HistoryOutlined } from '@ant-design/icons'
-import type { ColumnsType } from 'antd/es/table'
+import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import {
   getOrderList,
   createOrder,
@@ -32,7 +32,10 @@ import {
 import type { Order, Product, Warehouse, Customer, CreateOrderRequest, OrderItemInput, ListQuery, OrderHistory } from '@/types'
 import { SALES_REGIONS, ORDER_OP_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
+import { SearchForm } from '@/components/SearchForm'
+import type { SearchField } from '@/components/SearchForm'
 import { formatProductPrice } from '@/utils/productEnums'
+import { buildOrder } from '@/utils/tableSort'
 import dayjs from 'dayjs'
 import './Order.less'
 
@@ -89,7 +92,7 @@ export default function Order() {
   const [data, setData] = useState<Order[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState<ListQuery>({ page: 1, size: 10 })
+  const [query, setQuery] = useState<ListQuery & Record<string, unknown>>({ page: 1, size: 10 })
   const [modalOpen, setModalOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [products, setProducts] = useState<Product[]>([])
@@ -140,6 +143,41 @@ export default function Order() {
   useEffect(() => {
     loadOptions()
   }, [loadOptions])
+
+  const statusOptions: SearchField['options'] = Object.entries(STATUS_LABEL).map(([value, key]) => ({
+    value,
+    label: t(key),
+  }))
+
+  const fields: SearchField[] = [
+    { name: 'orderNo', label: t('order.orderNo'), type: 'input', placeholder: t('order.orderNo') },
+    { name: 'customerName', label: t('order.customer'), type: 'input', placeholder: t('order.customer') },
+    { name: 'status', label: t('common.status'), type: 'select', options: statusOptions },
+    { name: 'createdAt', label: t('common.createdAt'), type: 'dateRange' },
+    {
+      name: 'warehouseId',
+      label: t('common.warehouse'),
+      type: 'select',
+      options: warehouses.map((w) => ({ value: w.id, label: w.name })),
+    },
+    {
+      name: 'region',
+      label: t('common.salesRegion'),
+      type: 'select',
+      options: SALES_REGIONS.map((r) => ({ label: r, value: r })),
+    },
+    {
+      name: 'customerId',
+      label: t('order.customer'),
+      type: 'select',
+      options: customers.map((c) => ({ value: c.id, label: c.name })),
+    },
+    { name: 'updatedAt', label: t('common.updatedAt'), type: 'dateRange' },
+  ]
+
+  const handleSearch = (values: Record<string, unknown>) => {
+    setQuery((prev) => ({ page: 1, size: prev.size, ...values }))
+  }
 
   const openCreate = async () => {
     await loadOptions()
@@ -249,6 +287,8 @@ export default function Order() {
     {
       title: t('common.createdAt'),
       dataIndex: 'createdAt',
+      key: 'createdAt',
+      sorter: true,
       width: 170,
       render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
@@ -307,19 +347,27 @@ export default function Order() {
           </Button>
         </Space>
       </div>
+      <SearchForm fields={fields} onSearch={handleSearch} loading={loading} />
       <Card>
         <Table
           rowKey="id"
           columns={columns}
           dataSource={data}
           loading={loading}
+          onChange={(pag: TablePaginationConfig, _filters, sorter) => {
+            setQuery((prev) => ({
+              ...prev,
+              page: pag.current ?? 1,
+              size: pag.pageSize ?? 10,
+              order: buildOrder(sorter),
+            }))
+          }}
           pagination={{
             current: query.page,
             pageSize: query.size,
             total,
             showSizeChanger: true,
             showTotal: (total) => t('common.totalItems', { total }),
-            onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>

@@ -17,7 +17,7 @@ import {
   Divider,
 } from 'antd'
 import { PlusOutlined, ReloadOutlined, DeleteOutlined, EyeOutlined, CheckCircleOutlined } from '@ant-design/icons'
-import type { ColumnsType } from 'antd/es/table'
+import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import {
   getPurchaseList,
   createPurchase,
@@ -30,7 +30,10 @@ import {
 } from '@/api'
 import type { PurchaseOrder, Product, Warehouse, Supplier, CreatePurchaseOrderRequest, PurchaseOrderItemInput, ListQuery } from '@/types'
 import { useTranslation } from '@/i18n'
+import { SearchForm } from '@/components/SearchForm'
+import type { SearchField } from '@/components/SearchForm'
 import { formatProductPrice } from '@/utils/productEnums'
+import { buildOrder } from '@/utils/tableSort'
 import dayjs from 'dayjs'
 import './Purchase.less'
 
@@ -51,7 +54,7 @@ export default function Purchase() {
   const [data, setData] = useState<PurchaseOrder[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState<ListQuery>({ page: 1, size: 10 })
+  const [query, setQuery] = useState<ListQuery & Record<string, unknown>>({ page: 1, size: 10 })
   const [modalOpen, setModalOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [products, setProducts] = useState<Product[]>([])
@@ -98,6 +101,29 @@ export default function Purchase() {
   useEffect(() => {
     loadOptions()
   }, [loadOptions])
+
+  const statusOptions: SearchField['options'] = Object.entries(STATUS_LABEL).map(([value, key]) => ({
+    value,
+    label: t(key),
+  }))
+
+  const fields: SearchField[] = [
+    { name: 'orderNo', label: t('purchase.orderNo'), type: 'input', placeholder: t('purchase.orderNo') },
+    { name: 'supplierName', label: t('purchase.supplier'), type: 'input', placeholder: t('purchase.supplier') },
+    { name: 'status', label: t('common.status'), type: 'select', options: statusOptions },
+    { name: 'createdAt', label: t('common.createdAt'), type: 'dateRange' },
+    {
+      name: 'warehouseId',
+      label: t('common.warehouse'),
+      type: 'select',
+      options: warehouses.map((w) => ({ value: w.id, label: w.name })),
+    },
+    { name: 'updatedAt', label: t('common.updatedAt'), type: 'dateRange' },
+  ]
+
+  const handleSearch = (values: Record<string, unknown>) => {
+    setQuery((prev) => ({ page: 1, size: prev.size, ...values }))
+  }
 
   const openCreate = async () => {
     await loadOptions()
@@ -190,6 +216,8 @@ export default function Purchase() {
     {
       title: t('common.createdAt'),
       dataIndex: 'createdAt',
+      key: 'createdAt',
+      sorter: true,
       width: 170,
       render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
@@ -230,19 +258,27 @@ export default function Purchase() {
           </Button>
         </Space>
       </div>
+      <SearchForm fields={fields} onSearch={handleSearch} loading={loading} />
       <Card>
         <Table
           rowKey="id"
           columns={columns}
           dataSource={data}
           loading={loading}
+          onChange={(pag: TablePaginationConfig, _filters, sorter) => {
+            setQuery((prev) => ({
+              ...prev,
+              page: pag.current ?? 1,
+              size: pag.pageSize ?? 10,
+              order: buildOrder(sorter),
+            }))
+          }}
           pagination={{
             current: query.page,
             pageSize: query.size,
             total,
             showSizeChanger: true,
             showTotal: (total) => t('common.totalItems', { total }),
-            onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>

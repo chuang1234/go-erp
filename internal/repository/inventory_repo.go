@@ -35,18 +35,18 @@ type InventoryRepository interface {
 	ReleaseTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
 	ShipOutTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
 	RestockTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
-	// List 库存列表（可按仓库/商品过滤）
-	List(c *gin.Context, page, size int, warehouseID, productID int64) ([]model.Inventory, int64, error)
+	// List 库存列表（可按仓库/商品过滤，createdAt/updatedAt 区间）
+	List(c *gin.Context, q *model.ListInventoryQuery) ([]model.Inventory, int64, error)
 	// SumByProducts 汇总每个商品在全租户仓库中的在库总量（可用+锁定，用于商品列表展示）
 	SumByProducts(c *gin.Context, productIDs []int64) (map[int64]int64, error)
 	// SumAvailableByProducts 汇总每个商品在全租户仓库中的可用库存（仅 quantity，不含锁定，用于库存预警）
 	SumAvailableByProducts(c *gin.Context, productIDs []int64) (map[int64]int64, error)
-	// ListHistory 库存流水列表（可按仓库/商品过滤）
-	ListHistory(c *gin.Context, page, size int, warehouseID, productID int64) ([]model.InventoryHistory, int64, error)
+	// ListHistory 库存流水列表（可按仓库/商品过滤，createdAt 区间）
+	ListHistory(c *gin.Context, q *model.ListHistoryQuery) ([]model.InventoryHistory, int64, error)
 	// CreateTransferTx 在调用方提供的事务中写入一条调拨单（拿到自增 ID 后可作为流水 RefID 关联追溯）。
 	CreateTransferTx(tx *gorm.DB, c *gin.Context, t *model.InventoryTransfer) error
 	// ListTransfers 调拨历史列表（可按源仓/目标仓/商品过滤）
-	ListTransfers(c *gin.Context, page, size int, fromWarehouseID, toWarehouseID, productID int64) ([]model.InventoryTransfer, int64, error)
+	ListTransfers(c *gin.Context, q *model.ListTransferQuery) ([]model.InventoryTransfer, int64, error)
 }
 
 type inventoryRepositoryDB struct {
@@ -214,22 +214,36 @@ func (r *inventoryRepositoryDB) RestockTx(tx *gorm.DB, c *gin.Context, warehouse
 	return r.changeCore(tx, c, warehouseID, productID, qty, 0, model.InvChangeReturn, model.InvRefOrder, refID, remark)
 }
 
-func (r *inventoryRepositoryDB) List(c *gin.Context, page, size int, warehouseID, productID int64) ([]model.Inventory, int64, error) {
+func (r *inventoryRepositoryDB) List(c *gin.Context, q *model.ListInventoryQuery) ([]model.Inventory, int64, error) {
+	page, size := q.Paginate()
 	var (
 		list  []model.Inventory
 		total int64
 	)
-	q := r.db.WithContext(c).Model(&model.Inventory{}).Where("tenant_id = ?", context.TenantID(c))
-	if warehouseID > 0 {
-		q = q.Where("warehouse_id = ?", warehouseID)
+	query := r.db.WithContext(c).Model(&model.Inventory{}).Where("tenant_id = ?", context.TenantID(c))
+	if q.WarehouseID > 0 {
+		query = query.Where("warehouse_id = ?", q.WarehouseID)
 	}
-	if productID > 0 {
-		q = q.Where("product_id = ?", productID)
+	if q.ProductID > 0 {
+		query = query.Where("product_id = ?", q.ProductID)
 	}
-	if err := q.Count(&total).Error; err != nil {
+	if q.CreatedAtStart != "" {
+		query = query.Where("DATE(created_at) >= ?", q.CreatedAtStart)
+	}
+	if q.CreatedAtEnd != "" {
+		query = query.Where("DATE(created_at) <= ?", q.CreatedAtEnd)
+	}
+	if q.UpdatedAtStart != "" {
+		query = query.Where("DATE(updated_at) >= ?", q.UpdatedAtStart)
+	}
+	if q.UpdatedAtEnd != "" {
+		query = query.Where("DATE(updated_at) <= ?", q.UpdatedAtEnd)
+	}
+	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := q.Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+	allowed := map[string]string{"id": "id", "created_at": "created_at", "updated_at": "updated_at"}
+	if err := query.Order(q.OrderBy(allowed, "id DESC")).Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil
@@ -283,22 +297,30 @@ func (r *inventoryRepositoryDB) SumAvailableByProducts(c *gin.Context, productID
 	return result, nil
 }
 
-func (r *inventoryRepositoryDB) ListHistory(c *gin.Context, page, size int, warehouseID, productID int64) ([]model.InventoryHistory, int64, error) {
+func (r *inventoryRepositoryDB) ListHistory(c *gin.Context, q *model.ListHistoryQuery) ([]model.InventoryHistory, int64, error) {
+	page, size := q.Paginate()
 	var (
 		list  []model.InventoryHistory
 		total int64
 	)
-	q := r.db.WithContext(c).Model(&model.InventoryHistory{}).Where("tenant_id = ?", context.TenantID(c))
-	if warehouseID > 0 {
-		q = q.Where("warehouse_id = ?", warehouseID)
+	query := r.db.WithContext(c).Model(&model.InventoryHistory{}).Where("tenant_id = ?", context.TenantID(c))
+	if q.WarehouseID > 0 {
+		query = query.Where("warehouse_id = ?", q.WarehouseID)
 	}
-	if productID > 0 {
-		q = q.Where("product_id = ?", productID)
+	if q.ProductID > 0 {
+		query = query.Where("product_id = ?", q.ProductID)
 	}
-	if err := q.Count(&total).Error; err != nil {
+	if q.CreatedAtStart != "" {
+		query = query.Where("DATE(created_at) >= ?", q.CreatedAtStart)
+	}
+	if q.CreatedAtEnd != "" {
+		query = query.Where("DATE(created_at) <= ?", q.CreatedAtEnd)
+	}
+	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := q.Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+	allowed := map[string]string{"id": "id", "created_at": "created_at"}
+	if err := query.Order(q.OrderBy(allowed, "id DESC")).Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil
@@ -317,26 +339,34 @@ func (r *inventoryRepositoryDB) CreateTransferTx(tx *gorm.DB, c *gin.Context, t 
 	return tx.WithContext(c).Create(t).Error
 }
 
-// ListTransfers 调拨历史列表（可按源仓/目标仓/商品过滤）
-func (r *inventoryRepositoryDB) ListTransfers(c *gin.Context, page, size int, fromWarehouseID, toWarehouseID, productID int64) ([]model.InventoryTransfer, int64, error) {
+// ListTransfers 调拨历史列表（可按源仓/目标仓/商品过滤，createdAt 区间）
+func (r *inventoryRepositoryDB) ListTransfers(c *gin.Context, q *model.ListTransferQuery) ([]model.InventoryTransfer, int64, error) {
+	page, size := q.Paginate()
 	var (
 		list  []model.InventoryTransfer
 		total int64
 	)
-	q := r.db.WithContext(c).Model(&model.InventoryTransfer{}).Where("tenant_id = ?", context.TenantID(c))
-	if fromWarehouseID > 0 {
-		q = q.Where("from_warehouse_id = ?", fromWarehouseID)
+	query := r.db.WithContext(c).Model(&model.InventoryTransfer{}).Where("tenant_id = ?", context.TenantID(c))
+	if q.FromWarehouseID > 0 {
+		query = query.Where("from_warehouse_id = ?", q.FromWarehouseID)
 	}
-	if toWarehouseID > 0 {
-		q = q.Where("to_warehouse_id = ?", toWarehouseID)
+	if q.ToWarehouseID > 0 {
+		query = query.Where("to_warehouse_id = ?", q.ToWarehouseID)
 	}
-	if productID > 0 {
-		q = q.Where("product_id = ?", productID)
+	if q.ProductID > 0 {
+		query = query.Where("product_id = ?", q.ProductID)
 	}
-	if err := q.Count(&total).Error; err != nil {
+	if q.CreatedAtStart != "" {
+		query = query.Where("DATE(created_at) >= ?", q.CreatedAtStart)
+	}
+	if q.CreatedAtEnd != "" {
+		query = query.Where("DATE(created_at) <= ?", q.CreatedAtEnd)
+	}
+	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := q.Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+	allowed := map[string]string{"id": "id", "created_at": "created_at"}
+	if err := query.Order(q.OrderBy(allowed, "id DESC")).Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil

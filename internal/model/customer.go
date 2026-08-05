@@ -49,3 +49,16 @@ type UpdateCustomerRequest struct {
 	Remark  *string `json:"remark"`
 	Status  *int    `json:"status"`
 }
+
+// CustomerListQuery 客户列表查询条件（name/code 模糊，region/status 精确，createdAt/updatedAt 区间）
+type CustomerListQuery struct {
+	ListQuery
+	Name           string `form:"name"`
+	Code           string `form:"code"`
+	Region         string `form:"region"`
+	Status         *int   `form:"status"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
+	UpdatedAtStart string `form:"updatedAtStart"`
+	UpdatedAtEnd   string `form:"updatedAtEnd"`
+}

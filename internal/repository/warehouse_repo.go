@@ -16,7 +16,7 @@ type WarehouseRepository interface {
 	GetByID(c *gin.Context, id int64) (*model.Warehouse, error)
 	Update(c *gin.Context, w *model.Warehouse) error
 	Delete(c *gin.Context, id int64) error
-	List(c *gin.Context, page, size int) ([]model.Warehouse, int64, error)
+	List(c *gin.Context, q *model.WarehouseListQuery) ([]model.Warehouse, int64, error)
 	// ListByIDs 取租户内、且 id 在给定集合中的仓库（用于批量校验与名称映射）。
 	ListByIDs(c *gin.Context, ids []int64) ([]model.Warehouse, error)
 }
@@ -52,16 +52,39 @@ func (r *warehouseRepositoryDB) Delete(c *gin.Context, id int64) error {
 	return r.db.WithContext(c).Where("tenant_id = ?", context.TenantID(c)).Delete(&model.Warehouse{}, id).Error
 }
 
-func (r *warehouseRepositoryDB) List(c *gin.Context, page, size int) ([]model.Warehouse, int64, error) {
+func (r *warehouseRepositoryDB) List(c *gin.Context, q *model.WarehouseListQuery) ([]model.Warehouse, int64, error) {
+	page, size := q.Paginate()
 	var (
 		list  []model.Warehouse
 		total int64
 	)
-	if err := r.db.WithContext(c).Model(&model.Warehouse{}).Where("tenant_id = ?", context.TenantID(c)).Count(&total).Error; err != nil {
+	db := r.db.WithContext(c).Model(&model.Warehouse{}).Where("tenant_id = ?", context.TenantID(c))
+	if q.Name != "" {
+		db = db.Where("name LIKE ?", "%"+q.Name+"%")
+	}
+	if q.Status != nil {
+		db = db.Where("status = ?", *q.Status)
+	}
+	if q.Region != "" {
+		db = db.Where("sales_regions = '' OR CONCAT(',', sales_regions, ',') LIKE ?", "%,"+q.Region+",%")
+	}
+	if q.CreatedAtStart != "" {
+		db = db.Where("DATE(created_at) >= ?", q.CreatedAtStart)
+	}
+	if q.CreatedAtEnd != "" {
+		db = db.Where("DATE(created_at) <= ?", q.CreatedAtEnd)
+	}
+	if q.UpdatedAtStart != "" {
+		db = db.Where("DATE(updated_at) >= ?", q.UpdatedAtStart)
+	}
+	if q.UpdatedAtEnd != "" {
+		db = db.Where("DATE(updated_at) <= ?", q.UpdatedAtEnd)
+	}
+	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := r.db.WithContext(c).Where("tenant_id = ?", context.TenantID(c)).
-		Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+	allowed := map[string]string{"id": "id", "created_at": "created_at", "updated_at": "updated_at"}
+	if err := db.Order(q.OrderBy(allowed, "id DESC")).Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil

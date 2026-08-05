@@ -107,9 +107,8 @@ func (s *UserService) Delete(c *gin.Context, id int64) error {
 }
 
 // List 返回当前租户下的用户（已做隔离）
-func (s *UserService) List(c *gin.Context, query *model.ListQuery) ([]model.SafeUser, int64, error) {
-	page, size := query.Paginate()
-	users, total, err := s.repo.List(c, page, size)
+func (s *UserService) List(c *gin.Context, query *model.UserListQuery) ([]model.SafeUser, int64, error) {
+	users, total, err := s.repo.List(c, query)
 	if err != nil {
 		return nil, 0, err
 	}

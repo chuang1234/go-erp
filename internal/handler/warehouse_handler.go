@@ -57,7 +57,7 @@ func (h *WarehouseHandler) GetByID(c *gin.Context) {
 // List 获取仓库列表（分页）
 // GET /api/v1/warehouses?page=1&size=10
 func (h *WarehouseHandler) List(c *gin.Context) {
-	var query model.ListQuery
+	var query model.WarehouseListQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
 		return

@@ -57,7 +57,7 @@ func (h *CustomerHandler) GetByID(c *gin.Context) {
 // List 获取客户列表（分页）
 // GET /api/v1/customers?page=1&size=10
 func (h *CustomerHandler) List(c *gin.Context) {
-	var query model.ListQuery
+	var query model.CustomerListQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
 		return

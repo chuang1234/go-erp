@@ -8,7 +8,7 @@ import type {
 } from '@/types'
 
 // 客户列表（管理员 / 经理）
-export function getCustomerList(params: ListQuery) {
+export function getCustomerList(params: ListQuery & Record<string, unknown>) {
   return request.get<any, { data: PageResult<Customer> }>('/customers', { params })
 }
 

@@ -10,7 +10,7 @@ import type {
 } from '@/types'
 
 // 订单列表（管理员 / 经理 / 员工）
-export function getOrderList(params: ListQuery) {
+export function getOrderList(params: ListQuery & Record<string, unknown>) {
   return request.get<any, { data: PageResult<Order> }>('/orders', { params })
 }
 

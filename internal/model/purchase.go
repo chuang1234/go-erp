@@ -31,6 +31,20 @@ type PurchaseOrder struct {
 	Items        []PurchaseOrderItem `json:"items" gorm:"foreignKey:PurchaseOrderID;constraint:OnDelete:CASCADE"`
 }
 
+// PurchaseListQuery 采购单列表查询条件（orderNo/supplierName 模糊，status/warehouseId/supplierId 精确，createdAt/updatedAt 区间）
+type PurchaseListQuery struct {
+	ListQuery
+	OrderNo        string `form:"orderNo"`
+	Status         string `form:"status"`
+	SupplierName   string `form:"supplierName"`
+	WarehouseID    int64  `form:"warehouseId"`
+	SupplierID     int64  `form:"supplierId"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
+	UpdatedAtStart string `form:"updatedAtStart"`
+	UpdatedAtEnd   string `form:"updatedAtEnd"`
+}
+
 // PurchaseOrderItem 采购单明细
 type PurchaseOrderItem struct {
 	ID              int64     `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`

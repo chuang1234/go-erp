@@ -78,16 +78,42 @@ func (r *userRepositoryDB) Delete(c *gin.Context, id int64) error {
 	return r.db.WithContext(c).Where("tenant_id = ?", context.TenantID(c)).Delete(&model.User{}, id).Error
 }
 
-func (r *userRepositoryDB) List(c *gin.Context, page, size int) ([]model.User, int64, error) {
+func (r *userRepositoryDB) List(c *gin.Context, q *model.UserListQuery) ([]model.User, int64, error) {
+	page, size := q.Paginate()
 	var (
 		list  []model.User
 		total int64
 	)
-	if err := r.db.WithContext(c).Model(&model.User{}).Where("tenant_id = ?", context.TenantID(c)).Count(&total).Error; err != nil {
+	db := r.db.WithContext(c).Model(&model.User{}).Where("tenant_id = ?", context.TenantID(c))
+	if q.Username != "" {
+		db = db.Where("username LIKE ?", "%"+q.Username+"%")
+	}
+	if q.Name != "" {
+		db = db.Where("name LIKE ?", "%"+q.Name+"%")
+	}
+	if q.Role != "" {
+		db = db.Where("role = ?", q.Role)
+	}
+	if q.Status != nil {
+		db = db.Where("status = ?", *q.Status)
+	}
+	if q.CreatedAtStart != "" {
+		db = db.Where("DATE(created_at) >= ?", q.CreatedAtStart)
+	}
+	if q.CreatedAtEnd != "" {
+		db = db.Where("DATE(created_at) <= ?", q.CreatedAtEnd)
+	}
+	if q.UpdatedAtStart != "" {
+		db = db.Where("DATE(updated_at) >= ?", q.UpdatedAtStart)
+	}
+	if q.UpdatedAtEnd != "" {
+		db = db.Where("DATE(updated_at) <= ?", q.UpdatedAtEnd)
+	}
+	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := r.db.WithContext(c).Where("tenant_id = ?", context.TenantID(c)).
-		Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+	allowed := map[string]string{"id": "id", "created_at": "created_at", "updated_at": "updated_at"}
+	if err := db.Order(q.OrderBy(allowed, "id DESC")).Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil

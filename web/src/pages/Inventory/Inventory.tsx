@@ -1,21 +1,30 @@
 import { useEffect, useState, useCallback } from 'react'
-import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, message, Card, Drawer, Tag } from 'antd'
+import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, DatePicker, message, Card, Drawer, Tag } from 'antd'
 import { PlusOutlined, ReloadOutlined, HistoryOutlined } from '@ant-design/icons'
-import type { ColumnsType } from 'antd/es/table'
+import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import { getInventoryList, getInventoryHistory, stockIn, getWarehouseList, getProductList } from '@/api'
 import type { InventoryView, InventoryHistoryView, Warehouse, Product, CreateInventoryRequest, ListQuery } from '@/types'
 import { INV_CHANGE_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
+import { SearchForm } from '@/components/SearchForm'
+import type { SearchField } from '@/components/SearchForm'
 import { formatProductPrice } from '@/utils/productEnums'
+import { buildOrder } from '@/utils/tableSort'
 import dayjs from 'dayjs'
+import type { Dayjs } from 'dayjs'
 import './Inventory.less'
+
+const { RangePicker } = DatePicker
+
+/** 流水抽屉的创建时间范围（起、止皆可为空） */
+type DateRange = [Dayjs | null, Dayjs | null] | null
 
 export default function Inventory() {
   const { t } = useTranslation()
   const [data, setData] = useState<InventoryView[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState<ListQuery & { warehouseId?: number; productId?: number }>({ page: 1, size: 10 })
+  const [query, setQuery] = useState<ListQuery & Record<string, unknown>>({ page: 1, size: 10 })
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [products, setProducts] = useState<Product[]>([])
 
@@ -29,7 +38,8 @@ export default function Inventory() {
   const [history, setHistory] = useState<InventoryHistoryView[]>([])
   const [historyTotal, setHistoryTotal] = useState(0)
   const [historyLoading, setHistoryLoading] = useState(false)
-  const [historyQuery, setHistoryQuery] = useState<ListQuery & { warehouseId?: number; productId?: number }>({ page: 1, size: 10 })
+  const [historyQuery, setHistoryQuery] = useState<ListQuery & Record<string, unknown>>({ page: 1, size: 10 })
+  const [historyDateRange, setHistoryDateRange] = useState<DateRange>(null)
 
   const loadOptions = useCallback(async () => {
     try {
@@ -58,6 +68,17 @@ export default function Inventory() {
     loadOptions()
     loadData()
   }, [loadOptions, loadData])
+
+  const fields: SearchField[] = [
+    { name: 'warehouseId', label: t('common.warehouse'), type: 'select', options: warehouses.map((w) => ({ value: w.id, label: w.name })) },
+    { name: 'productId', label: t('common.product'), type: 'select', options: products.map((p) => ({ value: p.id, label: p.name })) },
+    { name: 'createdAt', label: t('common.createdAt'), type: 'dateRange' },
+    { name: 'updatedAt', label: t('common.updatedAt'), type: 'dateRange' },
+  ]
+
+  const handleSearch = (values: Record<string, unknown>) => {
+    setQuery((prev) => ({ page: 1, size: prev.size, ...values }))
+  }
 
   const openStockIn = () => {
     form.resetFields()
@@ -93,21 +114,26 @@ export default function Inventory() {
   }
 
   const openHistory = async (record?: InventoryView) => {
-    const next: ListQuery & { warehouseId?: number; productId?: number } = {
+    const next: ListQuery & Record<string, unknown> = {
       page: 1,
       size: 10,
       warehouseId: record?.warehouseId,
       productId: record?.productId,
     }
     setHistoryQuery(next)
+    setHistoryDateRange(null)
     setHistoryOpen(true)
-    await loadHistory(next)
+    await loadHistory(next, null)
   }
 
-  const loadHistory = async (q: ListQuery & { warehouseId?: number; productId?: number }) => {
+  // range 默认取当前状态；由 RangePicker 触发时显式传入新值，避免读到过期的 state。
+  const loadHistory = async (q: ListQuery & Record<string, unknown>, range: DateRange = historyDateRange) => {
     setHistoryLoading(true)
     try {
-      const res = await getInventoryHistory(q)
+      const params: ListQuery & Record<string, unknown> = { ...q }
+      if (range?.[0]) params.createdAtStart = range[0].format('YYYY-MM-DD')
+      if (range?.[1]) params.createdAtEnd = range[1].format('YYYY-MM-DD')
+      const res = await getInventoryHistory(params)
       setHistory(res.data.list || [])
       setHistoryTotal(res.data.total)
     } catch {
@@ -141,6 +167,8 @@ export default function Inventory() {
     {
       title: t('common.updatedAt'),
       dataIndex: 'updatedAt',
+      key: 'updatedAt',
+      sorter: true,
       width: 170,
       render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
@@ -170,38 +198,26 @@ export default function Inventory() {
         </Space>
       </div>
       <Card>
-        <Space className="inventory-filters" wrap>
-          <Select
-            allowClear
-            placeholder={t('inventory.filterByWarehouse')}
-            style={{ width: 180 }}
-            value={query.warehouseId}
-            onChange={(v) => setQuery({ ...query, warehouseId: v, page: 1 })}
-            options={warehouses.map((w) => ({ value: w.id, label: w.name }))}
-          />
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder={t('inventory.filterByProduct')}
-            style={{ width: 200 }}
-            value={query.productId}
-            onChange={(v) => setQuery({ ...query, productId: v, page: 1 })}
-            options={products.map((p) => ({ value: p.id, label: `${p.name}` }))}
-          />
-        </Space>
+        <SearchForm fields={fields} onSearch={handleSearch} loading={loading} />
         <Table
           rowKey={(r) => `${r.warehouseId}-${r.productId}`}
           columns={columns}
           dataSource={data}
           loading={loading}
+          onChange={(pag: TablePaginationConfig, _filters, sorter) => {
+            setQuery((prev) => ({
+              ...prev,
+              page: pag.current ?? 1,
+              size: pag.pageSize ?? 10,
+              order: buildOrder(sorter),
+            }))
+          }}
           pagination={{
             current: query.page,
             pageSize: query.size,
             total,
             showSizeChanger: true,
             showTotal: (total) => t('common.totalItems', { total }),
-            onChange: (p, s) => setQuery({ ...query, page: p, size: s }),
           }}
         />
       </Card>
@@ -277,6 +293,16 @@ export default function Inventory() {
               loadHistory(next)
             }}
             options={products.map((p) => ({ value: p.id, label: p.name }))}
+          />
+          <RangePicker
+            value={historyDateRange}
+            onChange={(v) => {
+              const range = (v as DateRange) ?? null
+              setHistoryDateRange(range)
+              const next = { ...historyQuery, page: 1 }
+              setHistoryQuery(next)
+              loadHistory(next, range)
+            }}
           />
         </Space>
         <Table

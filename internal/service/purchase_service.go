@@ -209,9 +209,8 @@ func (s *PurchaseService) Delete(c *gin.Context, id int64) error {
 	return s.purchaseRepo.Delete(c, id)
 }
 
-func (s *PurchaseService) List(c *gin.Context, query *model.ListQuery) ([]model.PurchaseOrder, int64, error) {
-	page, size := query.Paginate()
-	return s.purchaseRepo.List(c, page, size)
+func (s *PurchaseService) List(c *gin.Context, query *model.PurchaseListQuery) ([]model.PurchaseOrder, int64, error) {
+	return s.purchaseRepo.List(c, query)
 }
 
 // generatePurchaseNo 生成采购单号：PO + 日期时间 + 随机后缀（租户内基本唯一）

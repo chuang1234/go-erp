@@ -1,11 +1,14 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, TreeSelect, message, Popconfirm, Tag, Card, Typography } from 'antd'
 import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
-import type { ColumnsType } from 'antd/es/table'
+import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 import { getProductList, createProduct, updateProduct, deleteProduct, getCategoryList, getWarehouseList } from '@/api'
 import type { Product, Category, Warehouse, CreateProductRequest, UpdateProductRequest, ListQuery } from '@/types'
 import { useTranslation } from '@/i18n'
+import { SearchForm } from '@/components/SearchForm'
+import type { SearchField } from '@/components/SearchForm'
 import { PRODUCT_UNITS, PRODUCT_CURRENCIES, unitLabel, formatProductPrice } from '@/utils/productEnums'
+import { buildOrder } from '@/utils/tableSort'
 import dayjs from 'dayjs'
 import './Product.less'
 
@@ -57,7 +60,7 @@ export default function Product() {
   const [data, setData] = useState<Product[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState<ListQuery>({ page: 1, size: 10 })
+  const [query, setQuery] = useState<ListQuery & Record<string, unknown>>({ page: 1, size: 10 })
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -112,6 +115,30 @@ export default function Product() {
     () => PRODUCT_CURRENCIES.map((c) => ({ value: c.code, label: t(c.labelKey) })),
     [t],
   )
+
+  const statusOptions: SearchField['options'] = [
+    { label: t('common.onSale'), value: 1 },
+    { label: t('common.offShelf'), value: 0 },
+  ]
+
+  const fields: SearchField[] = [
+    { name: 'name', label: t('common.name'), type: 'input', placeholder: t('common.name') },
+    { name: 'sku', label: t('product.sku'), type: 'input', placeholder: t('product.sku') },
+    { name: 'categoryId', label: t('product.category'), type: 'treeselect', treeData: categoryTreeOptions },
+    { name: 'status', label: t('common.status'), type: 'select', options: statusOptions },
+    {
+      name: 'warehouseId',
+      label: t('common.warehouse'),
+      type: 'select',
+      options: warehouses.map((w) => ({ value: w.id, label: w.name })),
+    },
+    { name: 'createdAt', label: t('common.createdAt'), type: 'dateRange' },
+    { name: 'updatedAt', label: t('common.updatedAt'), type: 'dateRange' },
+  ]
+
+  const handleSearch = (values: Record<string, unknown>) => {
+    setQuery((prev) => ({ page: 1, size: prev.size, ...values }))
+  }
 
   const openAdd = () => {
     setEditing(null)
@@ -234,6 +261,8 @@ export default function Product() {
     {
       title: t('common.createdAt'),
       dataIndex: 'createdAt',
+      key: 'createdAt',
+      sorter: true,
       width: 170,
       render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '-'),
     },
@@ -269,19 +298,27 @@ export default function Product() {
           </Button>
         </Space>
       </div>
+      <SearchForm fields={fields} onSearch={handleSearch} loading={loading} />
       <Card>
         <Table
           rowKey="id"
           columns={columns}
           dataSource={data}
           loading={loading}
+          onChange={(pag: TablePaginationConfig, _filters, sorter) => {
+            setQuery((prev) => ({
+              ...prev,
+              page: pag.current ?? 1,
+              size: pag.pageSize ?? 10,
+              order: buildOrder(sorter),
+            }))
+          }}
           pagination={{
             current: query.page,
             pageSize: query.size,
             total,
             showSizeChanger: true,
             showTotal: (total) => t('common.totalItems', { total }),
-            onChange: (p, s) => setQuery({ page: p, size: s }),
           }}
         />
       </Card>

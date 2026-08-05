@@ -230,9 +230,8 @@ func (s *OrderService) Delete(c *gin.Context, id int64) error {
 	return nil
 }
 
-func (s *OrderService) List(c *gin.Context, query *model.ListQuery) ([]model.Order, int64, error) {
-	page, size := query.Paginate()
-	return s.orderRepo.List(c, page, size)
+func (s *OrderService) List(c *gin.Context, query *model.OrderListQuery) ([]model.Order, int64, error) {
+	return s.orderRepo.List(c, query)
 }
 
 // recordHistory 写入一条订单修改历史（失败仅告警，不影响主流程）。

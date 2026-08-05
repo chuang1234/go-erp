@@ -19,6 +19,17 @@ type Category struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 }
 
+// CategoryListQuery 目录列表查询条件（name 模糊，status 精确，createdAt/updatedAt 区间）
+type CategoryListQuery struct {
+	ListQuery
+	Name           string `form:"name"`
+	Status         *int   `form:"status"`
+	CreatedAtStart string `form:"createdAtStart"`
+	CreatedAtEnd   string `form:"createdAtEnd"`
+	UpdatedAtStart string `form:"updatedAtStart"`
+	UpdatedAtEnd   string `form:"updatedAtEnd"`
+}
+
 // CreateCategoryRequest 创建目录请求
 type CreateCategoryRequest struct {
 	Name     string `json:"name" binding:"required"`

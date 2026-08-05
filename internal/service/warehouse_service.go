@@ -92,7 +92,6 @@ func (s *WarehouseService) Delete(c *gin.Context, id int64) error {
 	return s.repo.Delete(c, id)
 }
 
-func (s *WarehouseService) List(c *gin.Context, query *model.ListQuery) ([]model.Warehouse, int64, error) {
-	page, size := query.Paginate()
-	return s.repo.List(c, page, size)
+func (s *WarehouseService) List(c *gin.Context, query *model.WarehouseListQuery) ([]model.Warehouse, int64, error) {
+	return s.repo.List(c, query)
 }
