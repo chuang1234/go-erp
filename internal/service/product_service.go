@@ -46,6 +46,10 @@ func (s *ProductService) Create(c *gin.Context, req *model.CreateProductRequest)
 	if req.CategoryID != nil {
 		categoryID = *req.CategoryID
 	}
+	currency := req.Currency
+	if currency == "" {
+		currency = "CNY"
+	}
 	p := &model.Product{
 		TenantID:    context.TenantID(c),
 		SKU:         req.SKU,
@@ -53,6 +57,7 @@ func (s *ProductService) Create(c *gin.Context, req *model.CreateProductRequest)
 		CategoryID:  categoryID,
 		Unit:        req.Unit,
 		Price:       req.Price,
+		Currency:    currency,
 		WarningThreshold: req.WarningThreshold,
 		Description: req.Description,
 		Status:      status,
@@ -107,6 +112,9 @@ func (s *ProductService) Update(c *gin.Context, id int64, req *model.UpdateProdu
 	}
 	if req.Price != nil {
 		p.Price = *req.Price
+	}
+	if req.Currency != nil {
+		p.Currency = *req.Currency
 	}
 	if req.WarningThreshold != nil {
 		p.WarningThreshold = *req.WarningThreshold

@@ -139,7 +139,20 @@ SELECT oh.created_at AS 时间, CONCAT(JSON_UNQUOTE(JSON_EXTRACT(NULLIF(before, 
 用户：Top 10 销量最高的商品（本月）
 SELECT p.sku, p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.tenant_id = __TID__ AND p.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01') GROUP BY p.id, p.sku, p.name ORDER BY total_sales_quantity DESC LIMIT 10
 
+用户：查询书籍类商品（分类可能有多级父子，需向上追溯父级目录）
+SELECT p.sku, p.name, c.name AS category,
+       COALESCE(c_p1.name, '') AS parent_category,
+       COALESCE(c_p2.name, '') AS grandparent_category
+FROM products p
+JOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__
+LEFT JOIN categories c_p1 ON c_p1.id = c.parent_id AND c_p1.tenant_id = __TID__
+LEFT JOIN categories c_p2 ON c_p2.id = c_p1.parent_id AND c_p2.tenant_id = __TID__
+WHERE (c.name LIKE '%书籍%' OR c.name LIKE '%book%' OR c.name LIKE '%图书%'
+       OR c_p1.name LIKE '%书籍%' OR c_p1.name LIKE '%book%' OR c_p1.name LIKE '%图书%'
+       OR c_p2.name LIKE '%书籍%' OR c_p2.name LIKE '%book%' OR c_p2.name LIKE '%图书%')
+
 术语说明：SKU 就是商品的货号/编码；询问"有多少 SKU"、"SKU 数量"时，等价于统计 products（商品）表的数量。
+分类查询（多级父子结构）：当用户问"X类商品 / X类目 / X分类"时，是指按【商品目录 categories】筛选，不是按商品名称 name 匹配。分类是多级父子结构（parent_id 指向父级，0=顶级），商品通常挂在最末级分类上。由于本系统使用 MySQL 5.7、【不支持递归 CTE】，无法用一条递归语句向上追溯，必须显式【自连接 categories 向上逐层查询】：将 products p JOIN categories c（商品所属分类），再 LEFT JOIN categories c_p1 ON c_p1.id = c.parent_id、LEFT JOIN categories c_p2 ON c_p2.id = c_p1.parent_id（依次向上），过滤条件用 OR 同时匹配 c / c_p1 / c_p2 的 name。这样无论用户搜的"X"是商品的直接分类，还是更上层的祖先分类，都能命中（如需更深层级只需继续 LEFT JOIN c_p3 ON c_p3.id = c_p2.parent_id 并加入 OR）。注意分类名称可能中英双语：请在【每一层】的 name 上都用 LIKE 同时匹配两种语言，例如 (c.name LIKE '%书籍%' OR c.name LIKE '%book%' OR c.name LIKE '%图书%' OR c_p1.name LIKE ... OR c_p2.name LIKE ...)，避免漏匹配误报"无数据"。
 
 重要：普通的业务分析问题（销售、库存、采购、商品/SKU、客户、供应商、仓库、目录、以及关联 users 取操作员姓名等）都应尽量生成 SQL 来回答，不要输出 CANNOT。只有当问题明确需要查询 tenants 等被禁止的表，或确实无法用单条 SELECT 表达时，才输出一行：-- CANNOT`
 

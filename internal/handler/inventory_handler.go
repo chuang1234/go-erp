@@ -81,3 +81,19 @@ func (h *InventoryHandler) History(c *gin.Context) {
 	}
 	response.OKPage(c, list, total, query.Page, query.Size)
 }
+
+// Transfer 库存调拨（跨仓库转移，原子操作）
+// POST /api/v1/inventories/transfer
+func (h *InventoryHandler) Transfer(c *gin.Context) {
+	var req model.TransferRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
+		return
+	}
+	if err := h.svc.Transfer(c, &req); err != nil {
+		logger.Error("库存调拨失败: %v", err)
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OKWithMsg(c, "调拨成功", nil)
+}

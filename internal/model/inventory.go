@@ -23,6 +23,7 @@ const (
 	InvRefManual   = "manual"   // 手动入库/调整
 	InvRefAdjust   = "adjust"   // 盘点调整
 	InvRefPurchase = "purchase" // 关联采购单（入库）
+	InvRefTransfer = "transfer" // 关联调拨单（跨仓库）
 )
 
 // Inventory 库存（按「仓库 + 商品」记录，一个商品可分布在多个仓库）
@@ -64,6 +65,15 @@ type CreateInventoryRequest struct {
 	Quantity    int64  `json:"quantity" binding:"required"` // 变动数量（正=增加，负=减少）
 	ChangeType  string `json:"changeType"`                  // stock_in / adjust
 	Remark      string `json:"remark"`
+}
+
+// TransferRequest 库存调拨请求（跨仓库转移，原子操作）
+type TransferRequest struct {
+	FromWarehouseID int64  `json:"fromWarehouseId" binding:"required"` // 源仓库
+	ToWarehouseID   int64  `json:"toWarehouseId" binding:"required"`  // 目标仓库
+	ProductID       int64  `json:"productId" binding:"required"`
+	Quantity        int64  `json:"quantity" binding:"required"` // 转移数量（必须 > 0）
+	Remark          string `json:"remark"`
 }
 
 // ListInventoryQuery 库存列表查询（可按仓库/商品过滤）

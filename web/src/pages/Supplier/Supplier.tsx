@@ -160,6 +160,7 @@ export default function Supplier() {
       </Card>
 
       <Modal
+        maskClosable={false}
         title={editing ? t('supplier.edit') : t('supplier.add')}
         open={modalOpen}
         onOk={handleSubmit}

@@ -179,6 +179,7 @@ export default function UserManagement() {
         />
       </Card>
       <Modal
+        maskClosable={false}
         title={editing ? t('user.edit') : t('user.add')}
         open={modalOpen}
         onOk={handleSubmit}

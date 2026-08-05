@@ -193,6 +193,7 @@ export interface Product {
   categoryName: string // 展示用
   unit: string
   price: number
+  currency: string // 价格货币单位（枚举 code，如 CNY/USD/EUR）
   warningThreshold: number // 安全库存阈值（<=0 表示不预警）
   totalStock: number // 全仓库总库存（聚合）
   warehouseIds: number[] // 归属仓库（显式关联）
@@ -210,6 +211,7 @@ export interface CreateProductRequest {
   warehouseIds?: number[] // 归属仓库（显式关联），选填
   unit?: string
   price?: number
+  currency?: string // 价格货币单位（枚举 code）
   warningThreshold?: number // 安全库存阈值（<=0 表示不预警）
   description?: string
   status?: number
@@ -222,6 +224,7 @@ export interface UpdateProductRequest {
   warehouseIds?: number[] // 归属仓库（显式关联），传则整体替换
   unit?: string
   price?: number
+  currency?: string // 价格货币单位（枚举 code）
   warningThreshold?: number // 安全库存阈值（<=0 表示不预警）
   description?: string
   status?: number
@@ -263,6 +266,15 @@ export interface CreateInventoryRequest {
   productId: number
   quantity: number // 变动数量（正=增加 负=减少）
   changeType?: string // stock_in | adjust
+  remark?: string
+}
+
+// 仓库间调拨（管理员 / 经理）
+export interface TransferInventoryRequest {
+  fromWarehouseId: number // 源仓库
+  toWarehouseId: number // 目标仓库
+  productId: number
+  quantity: number // 转移数量（必须 > 0）
   remark?: string
 }
 

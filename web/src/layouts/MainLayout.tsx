@@ -19,6 +19,7 @@ import {
   InboxOutlined,
   RobotOutlined,
   HistoryOutlined,
+  SwapOutlined,
 } from '@ant-design/icons'
 import { useAuth } from '@/store/AuthContext'
 import { useTranslation } from '@/i18n'
@@ -44,6 +45,7 @@ export default function MainLayout() {
     '/categories': 'sub-products',
     '/products': 'sub-products',
     '/inventories': 'sub-products',
+    '/inventory-transfers': 'sub-products',
     '/orders': 'sub-sales',
     '/order-history': 'sub-sales',
     '/customers': 'sub-sales',
@@ -75,6 +77,7 @@ export default function MainLayout() {
         { key: '/categories', icon: <TagsOutlined />, label: t('menu.categories') },
         { key: '/products', icon: <AppstoreOutlined />, label: t('menu.products') },
         { key: '/inventories', icon: <DatabaseOutlined />, label: t('menu.inventories') },
+        { key: '/inventory-transfers', icon: <SwapOutlined />, label: t('inventory.transferTitle') },
       ],
     },
     {

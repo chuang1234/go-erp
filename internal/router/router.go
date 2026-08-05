@@ -172,6 +172,7 @@ func registerRoutes(
 		inventories.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
 		{
 			inventories.POST("/stock-in", inventoryHandler.StockIn) // 入库 / 调整
+			inventories.POST("/transfer", inventoryHandler.Transfer) // 库存调拨（跨仓库，原子操作）
 			inventories.GET("", inventoryHandler.List)              // 库存列表
 			inventories.GET("/history", inventoryHandler.History)   // 库存流水
 		}

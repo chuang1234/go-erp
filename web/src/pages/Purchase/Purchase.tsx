@@ -30,6 +30,7 @@ import {
 } from '@/api'
 import type { PurchaseOrder, Product, Warehouse, Supplier, CreatePurchaseOrderRequest, PurchaseOrderItemInput, ListQuery } from '@/types'
 import { useTranslation } from '@/i18n'
+import { formatProductPrice } from '@/utils/productEnums'
 import dayjs from 'dayjs'
 import './Purchase.less'
 
@@ -247,6 +248,7 @@ export default function Purchase() {
       </Card>
 
       <Modal
+        maskClosable={false}
         title={t('purchase.add')}
         open={modalOpen}
         onOk={handleSubmit}
@@ -297,7 +299,7 @@ export default function Purchase() {
                         optionFilterProp="label"
                         options={products.map((p) => ({
                           value: p.id,
-                          label: `${p.name}（¥${p.price.toFixed(2)}）`,
+                          label: `${p.name}（${formatProductPrice(p.price, p.currency)}）`,
                         }))}
                       />
                     </Form.Item>
@@ -331,7 +333,7 @@ export default function Purchase() {
         </Form>
       </Modal>
 
-      <Drawer title={t('purchase.detail')} width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
+      <Drawer maskClosable={false} title={t('purchase.detail')} width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
         {detail && (
           <>
             <Descriptions column={1} bordered size="small">

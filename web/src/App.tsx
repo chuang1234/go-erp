@@ -11,6 +11,7 @@ import Order from '@/pages/Order/Order'
 import OrderHistory from '@/pages/OrderHistory/OrderHistory'
 import Category from '@/pages/Category/Category'
 import Inventory from '@/pages/Inventory/Inventory'
+import InventoryTransfer from '@/pages/InventoryTransfer/InventoryTransfer'
 import Customer from '@/pages/Customer/Customer'
 import Supplier from '@/pages/Supplier/Supplier'
 import Purchase from '@/pages/Purchase/Purchase'
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="categories" element={<Category />} />
         <Route path="products" element={<Product />} />
         <Route path="inventories" element={<Inventory />} />
+        <Route path="inventory-transfers" element={<InventoryTransfer />} />
         <Route path="orders" element={<Order />} />
         <Route path="order-history" element={<OrderHistory />} />
         <Route path="customers" element={<Customer />} />

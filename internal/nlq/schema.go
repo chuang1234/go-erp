@@ -10,12 +10,13 @@ const SchemaDescription = `数据库（MySQL）主要表与字段说明（均已
 - customers（客户）: id, tenant_id, name, code, contact, phone, region(销售区域), status
 - suppliers（供应商）: id, tenant_id, name, code, contact, phone, status
 - warehouses（仓库）: id, tenant_id, name, code, sales_regions(逗号分隔销售区域, 空=不限), status
-- categories（商品目录）: id, tenant_id, name, parent_id(父目录, 0=一级), status
+- categories（商品目录/分类，多级父子结构）: id, tenant_id, name(分类名称，可能是中文如"书籍"也可能是英文如"Books"), parent_id(父目录ID，0=一级/无父级), status。分类是多级父子关系：商品通常挂在【最末级（叶子）分类】上，其 parent_id 指向上级分类，上级还可能继续有父级，层层向上。因此按"某类商品"筛选时，不仅要匹配商品所属分类本身，还要向上追溯其父级、祖父级……任一祖先分类的 name 命中即可（MySQL 5.7 不支持递归 CTE，需用 LEFT JOIN 逐级自连向上查询，见示例）。
 - products（商品）: id, tenant_id, sku(商品编码/货号), name, category_id(关联目录), unit(单位), price(单价), warning_threshold(安全库存阈值,<=0不预警), status(1在售0下架)
   * SKU 即商品的货号/编码；用户询问"有多少 SKU"、"SKU 数量"时，等价于统计 products 表的商品数量
+  * 按"某类商品 / 某类目 / 某分类"筛选时，是筛选【商品所属分类 categories】，不是按商品名称 name 匹配：用 products.category_id = categories.id 关联 categories 表，再用 categories.name 过滤。分类名称可能是中文（如 书籍）也可能是英文（如 Books）。
 - product_warehouses（商品-仓库关联）: product_id, warehouse_id
 - inventories（库存，按仓库+商品）: warehouse_id, product_id, quantity(可用库存), locked_quantity(锁定在途库存)
-- inventory_histories（库存变动流水）: warehouse_id, product_id, change_type(库存变动类型), change_qty(变动量,正增负减), before_qty, after_qty, ref_type(关联单据:order/manual/adjust/purchase), ref_id, operator_id, created_at
+- inventory_histories（库存变动流水）: warehouse_id, product_id, change_type(库存变动类型: stock_in/stock_out/adjust/transfer/reserve/release/return), change_qty(变动量,正增负减), before_qty, after_qty, ref_type(关联单据:order/manual/adjust/purchase/transfer), ref_id, operator_id, created_at
   * change_type 取值: stock_in(入库) / stock_out(出库) / adjust(调整) / transfer(调拨) / reserve(预留) / release(释放预留) / return(退货回补)
 - orders（订单主表）: order_no, warehouse_id, region, customer_id, customer_name(快照), status, total_amount(金额), created_at
   * status 取值: pending(待确认) / paid(已确认) / shipped(已发货) / completed(已完成) / cancelled(已取消) / returned(已退货)

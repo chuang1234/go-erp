@@ -177,6 +177,7 @@ export default function Warehouse() {
         />
       </Card>
       <Modal
+        maskClosable={false}
         title={editing ? t('warehouse.edit') : t('warehouse.add')}
         open={modalOpen}
         onOk={handleSubmit}

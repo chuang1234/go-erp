@@ -14,8 +14,9 @@ type Product struct {
 	Name             string         `json:"name" gorm:"size:100;not null;comment:商品名称"`
 	CategoryID       int64          `json:"categoryId" gorm:"index;default:0;comment:关联目录ID"`
 	CategoryName     string         `json:"categoryName" gorm:"-"` // 展示用，不落库
-	Unit             string         `json:"unit" gorm:"size:10;comment:单位:个/箱/kg"`
-	Price            float64        `json:"price" gorm:"type:decimal(12,2);default:0;comment:单价"`
+	Unit             string         `json:"unit" gorm:"size:10;comment:单位(枚举code,如 PIECE/BOX/KG)"`
+	Price            float64        `json:"price" gorm:"type:decimal(12,2);default:0;comment:单价(商家价格)"`
+	Currency         string         `json:"currency" gorm:"size:8;default:CNY;comment:价格货币单位(枚举code,如 CNY/USD/EUR)"`
 	WarningThreshold int64          `json:"warningThreshold" gorm:"default:0;comment:安全库存阈值(<=0不预警)"`
 	TotalStock       int64          `json:"totalStock" gorm:"-"`     // 全仓库总库存（聚合，不落库）
 	WarehouseIDs     []int64        `json:"warehouseIds" gorm:"-"`   // 归属仓库（显式关联，不落库）
@@ -35,6 +36,7 @@ type CreateProductRequest struct {
 	WarehouseIDs     []int64 `json:"warehouseIds"` // 归属仓库（显式关联），选填
 	Unit             string  `json:"unit"`
 	Price            float64 `json:"price"`
+	Currency         string  `json:"currency"`
 	WarningThreshold int64   `json:"warningThreshold"` // 安全库存阈值（<=0 表示不预警）
 	Description      string  `json:"description"`
 	Status           int     `json:"status"`
@@ -48,6 +50,7 @@ type UpdateProductRequest struct {
 	WarehouseIDs     *[]int64 `json:"warehouseIds"` // 归属仓库（显式关联），传则整体替换
 	Unit             *string  `json:"unit"`
 	Price            *float64 `json:"price"`
+	Currency         *string  `json:"currency"`
 	WarningThreshold *int64   `json:"warningThreshold"` // 安全库存阈值（<=0 表示不预警）
 	Description      *string  `json:"description"`
 	Status           *int     `json:"status"`

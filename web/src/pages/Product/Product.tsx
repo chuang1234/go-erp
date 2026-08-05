@@ -1,12 +1,56 @@
-import { useEffect, useState, useCallback } from 'react'
-import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, message, Popconfirm, Tag, Card, Typography } from 'antd'
+import { useEffect, useState, useCallback, useMemo } from 'react'
+import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, TreeSelect, message, Popconfirm, Tag, Card, Typography } from 'antd'
 import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { getProductList, createProduct, updateProduct, deleteProduct, getCategoryList, getWarehouseList } from '@/api'
 import type { Product, Category, Warehouse, CreateProductRequest, UpdateProductRequest, ListQuery } from '@/types'
 import { useTranslation } from '@/i18n'
+import { PRODUCT_UNITS, PRODUCT_CURRENCIES, unitLabel, formatProductPrice } from '@/utils/productEnums'
 import dayjs from 'dayjs'
 import './Product.less'
+
+interface CatNode extends Category {
+  children?: CatNode[]
+}
+
+interface CatTreeOption {
+  title: string
+  value: number
+  key: number
+  children?: CatTreeOption[]
+}
+
+// 将扁平的分类列表构造成多级树（按 parentId 挂接，并按 sort/ID 排序）。
+function buildCatTree(list: Category[]): CatNode[] {
+  const map = new Map<number, CatNode>()
+  list.forEach((c) => map.set(c.id, { ...c }))
+  const roots: CatNode[] = []
+  map.forEach((node) => {
+    if (node.parentId && node.parentId !== 0 && map.has(node.parentId)) {
+      const parent = map.get(node.parentId)!
+      if (!parent.children) parent.children = []
+      parent.children.push(node)
+    } else {
+      roots.push(node)
+    }
+  })
+  const sortNodes = (nodes: CatNode[]) => {
+    nodes.sort((a, b) => b.sort - a.sort || b.id - a.id)
+    nodes.forEach((n) => n.children && sortNodes(n.children))
+  }
+  sortNodes(roots)
+  return roots
+}
+
+// 转为 TreeSelect 的 treeData（商品分类可挂任意层级，无需排除自身）。
+function toCatTreeOptions(nodes: CatNode[]): CatTreeOption[] {
+  return nodes.map((n) => ({
+    title: n.name,
+    value: n.id,
+    key: n.id,
+    children: n.children ? toCatTreeOptions(n.children) : undefined,
+  }))
+}
 
 export default function Product() {
   const { t } = useTranslation()
@@ -23,7 +67,7 @@ export default function Product() {
 
   const loadCategories = useCallback(async () => {
     try {
-      const res = await getCategoryList({ page: 1, size: 100 })
+      const res = await getCategoryList({ page: 1, size: 1000 })
       setCategories(res.data.list || [])
     } catch {
       // 拦截器已处理
@@ -58,10 +102,21 @@ export default function Product() {
     loadData()
   }, [loadCategories, loadWarehouses, loadData])
 
+  const categoryTreeOptions = useMemo(() => toCatTreeOptions(buildCatTree(categories)), [categories])
+
+  const unitOptions = useMemo(
+    () => PRODUCT_UNITS.map((u) => ({ value: u.code, label: t(u.labelKey) })),
+    [t],
+  )
+  const currencyOptions = useMemo(
+    () => PRODUCT_CURRENCIES.map((c) => ({ value: c.code, label: t(c.labelKey) })),
+    [t],
+  )
+
   const openAdd = () => {
     setEditing(null)
     form.resetFields()
-    form.setFieldsValue({ status: 1, price: 0, warningThreshold: 0, categoryId: undefined, warehouseIds: [] })
+    form.setFieldsValue({ status: 1, price: 0, warningThreshold: 0, categoryId: undefined, warehouseIds: [], unit: 'PIECE', currency: 'CNY' })
     setModalOpen(true)
   }
 
@@ -74,6 +129,7 @@ export default function Product() {
       warehouseIds: r.warehouseIds || [],
       unit: r.unit,
       price: r.price,
+      currency: r.currency || 'CNY',
       warningThreshold: r.warningThreshold || 0,
       description: r.description,
       status: r.status,
@@ -92,6 +148,7 @@ export default function Product() {
         warehouseIds: v.warehouseIds || [],
         unit: v.unit,
         price: v.price,
+        currency: v.currency,
         warningThreshold: v.warningThreshold,
         description: v.description,
         status: v.status,
@@ -129,8 +186,8 @@ export default function Product() {
     { title: t('product.sku'), dataIndex: 'sku', width: 120 },
     { title: t('common.name'), dataIndex: 'name', width: 160 },
     { title: t('product.category'), dataIndex: 'categoryName', width: 110 },
-    { title: t('product.unit'), dataIndex: 'unit', width: 70 },
-    { title: t('product.price'), dataIndex: 'price', width: 100, render: (v: number) => `¥${v.toFixed(2)}` },
+    { title: t('product.unit'), dataIndex: 'unit', width: 70, render: (v: string) => unitLabel(t, v) },
+    { title: t('product.price'), dataIndex: 'price', width: 110, render: (v: number, r: Product) => formatProductPrice(v, r.currency) },
     {
       title: t('product.safetyStock'),
       dataIndex: 'warningThreshold',
@@ -229,6 +286,7 @@ export default function Product() {
         />
       </Card>
       <Modal
+        maskClosable={false}
         title={editing ? t('product.edit') : t('product.add')}
         open={modalOpen}
         onOk={handleSubmit}
@@ -244,12 +302,14 @@ export default function Product() {
             <Input placeholder={t('common.optional')} />
           </Form.Item>
           <Form.Item name="categoryId" label={t('product.categoryLabel')}>
-            <Select
+            <TreeSelect
+              treeData={categoryTreeOptions}
+              treeDefaultExpandAll
               allowClear
               showSearch
-              optionFilterProp="label"
+              treeNodeFilterProp="title"
               placeholder={t('product.categoryPlaceholder')}
-              options={categories.map((c) => ({ value: c.id, label: c.name }))}
+              className="full-width"
             />
           </Form.Item>
           <Form.Item name="warehouseIds" label={t('product.warehouses')}>
@@ -263,10 +323,13 @@ export default function Product() {
             />
           </Form.Item>
           <Form.Item name="unit" label={t('product.unit')}>
-            <Input placeholder={t('product.unitPlaceholder')} />
+            <Select allowClear showSearch optionFilterProp="label" placeholder={t('product.unitPlaceholder')} options={unitOptions} />
           </Form.Item>
           <Form.Item name="price" label={t('product.price')}>
             <InputNumber min={0} precision={2} className="full-width" />
+          </Form.Item>
+          <Form.Item name="currency" label={t('product.currencyLabel')}>
+            <Select showSearch optionFilterProp="label" placeholder={t('product.currencyPlaceholder')} options={currencyOptions} />
           </Form.Item>
           <Form.Item name="warningThreshold" label={t('product.safetyThreshold')} tooltip={t('product.safetyThresholdTooltip')}>
             <InputNumber min={0} precision={0} className="full-width" />

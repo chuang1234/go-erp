@@ -7,7 +7,7 @@
 | 层级 | 技术 |
 |------|------|
 | 后端框架 | Gin v1.12 |
-| ORM | GORM（默认 MySQL，可切换 PostgreSQL / 内存模式） |
+| ORM | GORM（默认 MySQL，支持 PostgreSQL；`database.driver` 为 `none`/`memory` 时仅返回空 DB，当前未提供内存仓储实现） |
 | 鉴权 | JWT（AccessToken + RefreshToken）+ 基于角色的中间件 |
 | 前端框架 | React 18 + TypeScript |
 | UI 组件库 | Ant Design 5 |
@@ -96,7 +96,7 @@
 
 ### 环境要求
 
-- Go >= 1.21（建议 1.22+）
+- Go >= 1.26（以 go.mod 中的 `go` 指令为准）
 - Node.js >= 18
 - npm >= 9
 
@@ -122,7 +122,7 @@ cd web && npm run dev
 
 浏览器访问 http://localhost:5173
 
-> 提示：第一次启动若配置了真实数据库，会自动建库并 AutoMigrate 建表；无需手动建表。若只想本地快速体验，把 `config.yaml` 的 `database.driver` 设为 `none`/`memory` 即可回退到内存仓储，无需任何数据库。
+> 提示：第一次启动若配置了真实数据库，会自动建库并 AutoMigrate 建表；无需手动建表。若 `database.driver` 设为 `none`/`memory` 或留空，服务虽能启动但数据层返回空 DB，所有依赖数据库的功能将不可用，仅适合不依赖数据的纯逻辑调试，不建议用于实际运行。
 
 ### 3. 生产构建
 
@@ -174,7 +174,7 @@ make clean       # 清理 dist / node_modules
 ```
 Handler     负责接收 HTTP 请求、参数校验、调用 Service、返回统一响应
 Service     负责业务逻辑编排
-Repository  负责数据持久化（默认 GORM + MySQL；driver 设为 none/memory 时回退内存实现）
+Repository  负责数据持久化（默认 GORM + MySQL，支持 PostgreSQL；`driver` 为 `none`/`memory` 时返回空 DB，当前无内存仓储实现）
 ```
 
 依赖注入在 `internal/router/router.go` 的 `NewRouter` 中完成，新增模块只需：
@@ -313,7 +313,7 @@ function MyPage() {
 
 ## 智能问数（自然语言 → 只读查询 → 分析）
 
-本项目内置「智能问数（NLQ）」能力：用中文提问，后端调用**本地部署的 Ollama 大模型**，由模型在**预置的只读查询模板**中选择最匹配的一个（服务端自动注入当前租户 `tenant_id`），执行后把结果交模型汇总为自然语言回答。适合老板/业务人员直接问数，且数据不出本机、零 token 成本。
+本项目内置「智能问数（NLQ）」能力：用中文提问，后端调用**本地部署的 Ollama 大模型**，按 `nlq.useTemplates` / `nlq.allowFreeSQL` 决定走「查询模板路由」还是「自由生成只读 SQL」（服务端自动注入当前租户 `tenant_id`），执行后把结果交模型汇总为自然语言回答；模板与自由 SQL 均无法回答时，自动转通用对话兜底（可联网检索最新 / 外部信息）。适合老板/业务人员直接问数，且数据不出本机、零 token 成本。
 
 ### 架构与安全闸门
 
@@ -335,11 +335,11 @@ function MyPage() {
 
 ### 启用步骤
 
-1. 部署 Ollama 并拉取模型（7B 可做汇总；复杂 SQL 建议 14B+，如 `qwen2.5-coder:14b`）：
+1. 部署 Ollama 并拉取模型。当前 `config.yaml` 默认使用 `qwen2.5:14b`，可同时胜任 SQL 生成与联网工具调用（function calling）；若机器资源有限也可改用 `qwen2.5:7b`（汇总更轻，但复杂 SQL / 工具调用质量下降）：
 
    ```bash
    ollama serve
-   ollama pull qwen2.5:7b
+   ollama pull qwen2.5:14b
    ```
 
 2. 在 `configs/config.yaml` 开启：
@@ -348,13 +348,13 @@ function MyPage() {
    ollama:
      enabled: true
      baseURL: "http://localhost:11434"
-     model: "qwen2.5:7b"
+     model: "qwen2.5:14b"   # 可胜任 SQL 生成与联网工具调用；资源有限可换 7b
      timeoutSec: 60
   nlq:
     enabled: true
     maxRows: 200
     allowFreeSQL: true   # 模板未命中时允许模型自由生成 SQL（阶段2）；false 则仅用模板
-    useTemplates: true   # 是否启用查询模板路由；false 则跳过模板，直接走自由 SQL
+    useTemplates: false  # 是否启用查询模板路由；false 则跳过模板，直接走自由 SQL（当前默认）
   ```
 
   （环境变量 `OLLAMA_*` / `NLQ_ALLOW_FREE_SQL` / `NLQ_USE_TEMPLATES` 可覆盖；`NLQ_ALLOW_FREE_SQL=false` 关闭自由 SQL 兜底，`NLQ_USE_TEMPLATES=false` 跳过模板直接自由 SQL）
@@ -368,7 +368,7 @@ function MyPage() {
      -d '{"question":"本月销售额是多少？库存有哪些预警？"}'
    ```
 
-   返回含 `templateId`、`sql`、`rows`、`answer`（自然语言回答）。端点 `POST /api/v1/nlq`，需登录（任意角色），仅只读。
+   返回结构含 `question` / `templateId` / `sql` / `columns` / `rows` / `answer` / `note`：走模板或自由 SQL 时 `templateId`/`sql`/`columns`/`rows` 有值；转通用对话或联网兜底时这些字段为空，仅 `answer` 与 `note`（如 `note="generic"`）有值。端点 `POST /api/v1/nlq`，需登录（任意角色），仅只读。
 
 ### 前端入口：AI 助手菜单
 
@@ -385,15 +385,15 @@ function MyPage() {
 
 ### 扩展路线
 
-- **阶段 1（模板，当前默认）**：模型只选模板 + 填参，SQL 由我们控制，最安全。
+- **阶段 1（模板，可选）**：`nlq.useTemplates=true` 时，模型先选模板 + 填参，SQL 由我们控制，最安全；当前默认 `useTemplates=false`，跳过模板直接走自由 SQL。
 - **阶段 2（自由 SQL，模板未命中时自动启用）**：把表模型交给模型生成 `SELECT`，经 `internal/nlq/freesql.go` 的 `ValidateFreeSQL` 严格校验（只读 / 表列白名单 / 强制租户注入 / 行数封顶）后执行；由 `nlq.allowFreeSQL` 开关控制，可随时关闭回到纯模板模式。
 - **自由 SQL 的提示词约束（规避多语句 / 幻觉表）**：本系统使用 **MySQL 5.7**，`sqlSystemPrompt` 明确规定——① 只输出**一条普通 SELECT**，禁止 CTE（`WITH`，5.7 不支持）/ 派生表（`FROM (SELECT ...) x`）/ 多语句；② 只能查真实存在的表，**没有 `sales` 表**，销售数据一律用 `orders JOIN order_items JOIN products` 统计；③ 附「Top10 销量」等 few-shot。校验侧另加 `multiStmtRe` 拦截「`) SELECT`/`)` WITH`」这类残缺多语句/CTE 写法（合法子查询不会误判）。
 - **自我修正与自检（避「多加分条件 / 查不到数据」）**：自由 SQL 的 `askFreeSQL` 是一个有上限（最多 4 次）的修正循环，依次经过：① 安全校验 `ValidateFreeSQL`（失败则把错误反馈修正）；② **合理性自检** `selfCheckSQL`——当 SQL 含日期/时间过滤（`dateFilterRe`）时，让模型复核是否多加了用户未要求的条件（如未经询问的日期范围/状态），有则去掉重试；③ 执行；④ **无数据自检** `emptySelfCheck`——若执行返回 0 行，让模型判断是否因条件过严（多余日期窗口/状态限制）导致，是则放宽重试，否则如实返回「暂无相关数据」。任意环节失败均可触发一次修正，仍失败才转通用对话兜底。提示词 `sqlSystemPrompt` 也新增第 6 条硬规则：不要添加用户未要求的过滤条件（没指定时间就别加日期条件，没限制状态就别加 status）。
 - **通用对话兜底**：当问题无法生成安全 SQL 时（模板与自由 SQL 均关闭、或自由 SQL 被安全规则拒绝 / 执行失败 / 模型判为超出范围），自动转交 AI 通用对话，直接返回模型基于自身知识的回答，而非报错提示。
-- **通用对话联网搜索（可选）**：本地 Qwen 本身无网络能力。在 `nlq` 配置中同时设置 `tavilyApiKey`（Tavily API Key）与 `webSearch: true` 后，通用对话会通过 `web_search` 工具（function calling）实现「模型判断需要最新/外部信息 → 调用 Tavily 联网检索 → 把结果回填上下文 → 再回答」的循环（最多 3 轮）。`internal/nlq/ollama.go` 的 `doChat` 支持 `tool_calls`，`internal/nlq/tavily.go` 实现 Tavily 客户端与工具定义，`service.go` 的 `chatGenericWithSearch` 编排该循环；未配置或检索异常时自动降级为纯本地知识的普通对话。也可用环境变量 `TAVILY_API_KEY` / `NLQ_WEB_SEARCH` 覆盖。
+- **通用对话联网搜索（可选）**：本地 Qwen 本身无网络能力。在 `nlq` 配置中同时设置 `tavilyApiKey`（Tavily API Key）与 `webSearch: true` 后，通用对话兜底会通过 `web_search` 工具（function calling）走「工具轮 → 总结轮」两阶段：① **工具轮（最多 2 轮，传 tools）**：模型判断需要最新/外部信息（天气、汇率、新闻、官方文档等）时调用 `web_search`，由 `tavily.go` 检索并回填；即便模型首轮未主动调用工具（例如从历史对话里复述了旧答案），也会以用户问题为 query **强制兜底检索一次**，避免用过期的本地/历史数据作答。② **总结轮（必走一轮，不传 tools、以 `num_predict` 限长、temperature=0）**：基于检索资料直接给出「结论 + 含具体数值的依据」的短答，不罗列来源链接、不生成表格。`internal/nlq/ollama.go` 的 `doChat` 支持 `tool_calls` 与 `num_predict` 上限，`tavily.go` 实现 Tavily 客户端与工具定义，`service.go` 的 `chatGenericWithSearch` 编排该循环；未配置或检索异常时自动降级为纯本地知识的普通对话。环境变量 `TAVILY_API_KEY` / `NLQ_WEB_SEARCH` 可覆盖。
 - **关于 `-- CANNOT`**：当问题明确涉及被禁止的表（如「一共有多少**租户**」「有哪些**用户**」）或无法用单条 `SELECT` 表达时，模型会输出 `-- CANNOT`，系统返回友好提示**而非报错**。这是刻意的安全边界——`users`/`tenants` 等身份/管理表一律不可经 NLQ 查询，避免跨租户泄漏。普通业务问题（销售/库存/采购/商品/客户/供应商/仓库）应正常生成 SQL，若频繁误判为 CANNOT，可调优 `sqlSystemPrompt` 的 few-shot 示例。
 - 新增模板：在 `internal/nlq/templates.go` 的 `templates` 中追加，**SQL 必须带 `tenant_id = ?`**。
-- **运行日志（追踪用）**：所有 AI 调用统一经 `pkg/logger` 打印结构化日志，便于排查。① **每次请求大模型都会打印入参与出参**——`OllamaClient.Chat` 在调用前打印 `[AI:<环节>] 请求大模型 model/temp/history条数/user/system`（user/system 过长会被截断），调用后打印 `[AI:<环节>] 大模型返回 耗时/content`（失败则打印错误与状态码）；`Chat` 的第一个参数 `tag` 标明环节：`genSQL`（生成SQL）/ `correctSQL`（修正SQL）/ `chooseTemplate`（模板路由）/ `summarize`（汇总）/ `selfCheck`（合理性自检）/ `emptyCheck`（无数据自检）/ `generic`（通用对话）。② 关键流程节点（handler 入口/出口、路由决策、模板命中、自由SQL 每次尝试与校验/执行结果、合理性自检与无数据自检结论、转通用对话兜底等）均在 `internal/nlq/*` 中打了 `Info/Warn/Error` 日志。
+- **运行日志（追踪用）**：所有 AI 调用统一经 `pkg/logger` 打印结构化日志，便于排查。① **每次请求大模型都会打印入参与出参**——`OllamaClient.Chat` / `doChat` 在调用前打印 `[AI:<环节>] 请求大模型 model/temp/history条数/user/system`（user/system 过长会被截断），调用后打印 `[AI:<环节>] 大模型返回 耗时/content`（失败则打印错误与状态码）；其第一个 `tag` 参数标明环节：`genSQL`（生成SQL）/ `correctSQL`（修正SQL）/ `chooseTemplate`（模板路由）/ `summarize`（汇总）/ `selfCheck`（合理性自检）/ `emptyCheck`（无数据自检）/ `generic`（通用对话）/ `genericSearch`（联网工具轮）/ `genericAnswer`（联网总结轮）。联网兜底路径经 `doChat` 调用，同样使用该 `[AI:<tag>]` 前缀。② 关键流程节点（handler 入口/出口、路由决策、模板命中、自由SQL 每次尝试与校验/执行结果、合理性自检与无数据自检结论、转通用对话兜底等）均在 `internal/nlq/*` 中打了 `Info/Warn/Error` 日志。
 
 ## 配置说明
 
@@ -439,7 +439,7 @@ database:
 | `DB_NAME` | name |
 | `JWT_SECRET` | jwt.secret |
 
-- 若 `driver` 留空 / 设为 `none` / `memory`，则不使用数据库，自动回退到内存仓储（方便本地无 MySQL 直接跑）。
+- 若 `driver` 留空 / 设为 `none` / `memory`，则不使用数据库、返回空 DB；当前未实现内存仓储，所有数据库相关接口将不可用，仅用于不依赖数据的纯逻辑验证，不建议用于实际运行。
 - 密码中若含 `@` 等特殊字符，配置里**原样填写即可**；DSN 由代码按 go-sql-driver 规则拼接（不要手动做 URL 转义，否则会认证失败）。
 
 新增表：在 `internal/model/` 定义带 gorm 标签的结构体，并在 `internal/db/db.go` 的 `AutoMigrate` 中追加该模型即可，无需手写 SQL。

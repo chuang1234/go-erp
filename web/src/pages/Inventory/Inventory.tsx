@@ -6,6 +6,7 @@ import { getInventoryList, getInventoryHistory, stockIn, getWarehouseList, getPr
 import type { InventoryView, InventoryHistoryView, Warehouse, Product, CreateInventoryRequest, ListQuery } from '@/types'
 import { INV_CHANGE_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
+import { formatProductPrice } from '@/utils/productEnums'
 import dayjs from 'dayjs'
 import './Inventory.less'
 
@@ -206,6 +207,7 @@ export default function Inventory() {
       </Card>
 
       <Modal
+        maskClosable={false}
         title={t('inventory.stockInAdjustTitle')}
         open={modalOpen}
         onOk={handleSubmit}
@@ -231,7 +233,7 @@ export default function Inventory() {
             <Select
               showSearch
               optionFilterProp="label"
-              options={products.map((p) => ({ value: p.id, label: `${p.name}（¥${p.price.toFixed(2)}）` }))}
+              options={products.map((p) => ({ value: p.id, label: `${p.name}（${formatProductPrice(p.price, p.currency)}）` }))}
             />
           </Form.Item>
           <Form.Item
@@ -248,7 +250,7 @@ export default function Inventory() {
         </Form>
       </Modal>
 
-      <Drawer title={t('inventory.historyTitle')} width={760} open={historyOpen} onClose={() => setHistoryOpen(false)}>
+      <Drawer maskClosable={false} title={t('inventory.historyTitle')} width={760} open={historyOpen} onClose={() => setHistoryOpen(false)}>
         <Space className="inventory-filters" wrap>
           <Select
             allowClear

@@ -167,6 +167,7 @@ export default function Customer() {
       </Card>
 
       <Modal
+        maskClosable={false}
         title={editing ? t('customer.edit') : t('customer.add')}
         open={modalOpen}
         onOk={handleSubmit}

@@ -32,6 +32,7 @@ import {
 import type { Order, Product, Warehouse, Customer, CreateOrderRequest, OrderItemInput, ListQuery, OrderHistory } from '@/types'
 import { SALES_REGIONS, ORDER_OP_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
+import { formatProductPrice } from '@/utils/productEnums'
 import dayjs from 'dayjs'
 import './Order.less'
 
@@ -324,6 +325,7 @@ export default function Order() {
       </Card>
 
       <Modal
+        maskClosable={false}
         title={t('order.add')}
         open={modalOpen}
         onOk={handleSubmit}
@@ -380,7 +382,7 @@ export default function Order() {
                         optionFilterProp="label"
                         options={products.map((p) => ({
                           value: p.id,
-                          label: `${p.name}（¥${p.price.toFixed(2)}）`,
+                          label: `${p.name}（${formatProductPrice(p.price, p.currency)}）`,
                         }))}
                       />
                     </Form.Item>
@@ -406,7 +408,7 @@ export default function Order() {
         </Form>
       </Modal>
 
-      <Drawer title={t('order.detail')} width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
+      <Drawer maskClosable={false} title={t('order.detail')} width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
         {detail && (
           <>
             <Descriptions column={1} bordered size="small">
@@ -444,6 +446,7 @@ export default function Order() {
       </Drawer>
 
       <Drawer
+        maskClosable={false}
         title={`${t('order.history.title')} · ${historyOrderNo}`}
         width={560}
         open={historyOpen}

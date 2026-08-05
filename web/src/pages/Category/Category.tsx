@@ -1,19 +1,62 @@
-import { useEffect, useState, useCallback } from 'react'
-import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, message, Popconfirm, Tag, Card } from 'antd'
+import { useEffect, useState, useCallback, useMemo } from 'react'
+import { Table, Button, Space, Modal, Form, Input, InputNumber, TreeSelect, Select, message, Popconfirm, Tag, Card } from 'antd'
 import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { getCategoryList, createCategory, updateCategory, deleteCategory } from '@/api'
-import type { Category, CreateCategoryRequest, UpdateCategoryRequest, ListQuery } from '@/types'
+import type { Category, CreateCategoryRequest, UpdateCategoryRequest } from '@/types'
 import { useTranslation } from '@/i18n'
 import dayjs from 'dayjs'
 import './Category.less'
 
+interface CatNode extends Category {
+  children?: CatNode[]
+}
+
+interface ParentOption {
+  title: string
+  value: number
+  key: number
+  children?: ParentOption[]
+}
+
+// 将扁平的分类列表构造成多级树（按 parentId 挂接，并按 sort/ID 排序）。
+function buildTree(list: Category[]): CatNode[] {
+  const map = new Map<number, CatNode>()
+  list.forEach((c) => map.set(c.id, { ...c }))
+  const roots: CatNode[] = []
+  map.forEach((node) => {
+    if (node.parentId && node.parentId !== 0 && map.has(node.parentId)) {
+      const parent = map.get(node.parentId)!
+      if (!parent.children) parent.children = []
+      parent.children.push(node)
+    } else {
+      roots.push(node)
+    }
+  })
+  const sortNodes = (nodes: CatNode[]) => {
+    nodes.sort((a, b) => b.sort - a.sort || b.id - a.id)
+    nodes.forEach((n) => n.children && sortNodes(n.children))
+  }
+  sortNodes(roots)
+  return roots
+}
+
+// 转为 TreeSelect 的 treeData；excludeId 用于编辑时排除自身及其子孙，避免成环。
+function toParentOptions(nodes: CatNode[], excludeId?: number): ParentOption[] {
+  return nodes
+    .filter((n) => n.id !== excludeId)
+    .map((n) => ({
+      title: n.name,
+      value: n.id,
+      key: n.id,
+      children: n.children ? toParentOptions(n.children, excludeId) : undefined,
+    }))
+}
+
 export default function Category() {
   const { t } = useTranslation()
-  const [data, setData] = useState<Category[]>([])
-  const [total, setTotal] = useState(0)
+  const [allList, setAllList] = useState<Category[]>([])
   const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState<ListQuery>({ page: 1, size: 10 })
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<Category | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -22,19 +65,25 @@ export default function Category() {
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await getCategoryList(query)
-      setData(res.data.list || [])
-      setTotal(res.data.total)
+      // 一次性拉取全部分类（分类数量有限），用于构建树形与父级下拉
+      const res = await getCategoryList({ page: 1, size: 1000 })
+      setAllList(res.data.list || [])
     } catch {
       // 拦截器已处理
     } finally {
       setLoading(false)
     }
-  }, [query])
+  }, [])
 
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  const treeData = useMemo(() => buildTree(allList), [allList])
+  const parentOptions = useMemo<ParentOption[]>(
+    () => [{ title: t('category.parentTopLevel'), value: 0, key: 0 }, ...toParentOptions(treeData, editing?.id)],
+    [treeData, editing, t],
+  )
 
   const openAdd = () => {
     setEditing(null)
@@ -58,22 +107,18 @@ export default function Category() {
     try {
       const v = await form.validateFields()
       setSubmitting(true)
+      const payload = {
+        name: v.name,
+        parentId: v.parentId || 0,
+        sort: v.sort,
+        status: v.status,
+      }
       if (editing) {
-        const data2: UpdateCategoryRequest = {
-          name: v.name,
-          parentId: v.parentId,
-          sort: v.sort,
-          status: v.status,
-        }
+        const data2: UpdateCategoryRequest = payload
         await updateCategory(editing.id, data2)
         message.success(t('common.updated'))
       } else {
-        const data2: CreateCategoryRequest = {
-          name: v.name,
-          parentId: v.parentId,
-          sort: v.sort,
-          status: v.status,
-        }
+        const data2: CreateCategoryRequest = payload
         await createCategory(data2)
         message.success(t('common.created'))
       }
@@ -97,8 +142,8 @@ export default function Category() {
   }
 
   const columns: ColumnsType<Category> = [
+    { title: t('category.name'), dataIndex: 'name', width: 220 },
     { title: t('common.id'), dataIndex: 'id', width: 80 },
-    { title: t('category.name'), dataIndex: 'name', width: 180 },
     { title: t('category.sort'), dataIndex: 'sort', width: 80 },
     {
       title: t('common.status'),
@@ -148,19 +193,14 @@ export default function Category() {
         <Table
           rowKey="id"
           columns={columns}
-          dataSource={data}
+          dataSource={treeData}
           loading={loading}
-          pagination={{
-            current: query.page,
-            pageSize: query.size,
-            total,
-            showSizeChanger: true,
-            showTotal: (total) => t('common.totalItems', { total }),
-            onChange: (p, s) => setQuery({ page: p, size: s }),
-          }}
+          pagination={false}
+          expandable={{ defaultExpandAllRows: true }}
         />
       </Card>
       <Modal
+        maskClosable={false}
         title={editing ? t('category.edit') : t('category.add')}
         open={modalOpen}
         onOk={handleSubmit}
@@ -173,7 +213,13 @@ export default function Category() {
             <Input placeholder={t('category.namePlaceholder')} />
           </Form.Item>
           <Form.Item name="parentId" label={t('category.parentId')} tooltip={t('category.parentIdTooltip')}>
-            <InputNumber min={0} precision={0} className="full-width" />
+            <TreeSelect
+              treeData={parentOptions}
+              treeDefaultExpandAll
+              allowClear
+              placeholder={t('category.parentPlaceholder')}
+              className="full-width"
+            />
           </Form.Item>
           <Form.Item name="sort" label={t('category.sort')}>
             <InputNumber min={0} precision={0} className="full-width" />

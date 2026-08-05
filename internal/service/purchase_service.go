@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"whalecloud/go-webapp/internal/context"
 	"whalecloud/go-webapp/internal/model"
@@ -113,7 +114,13 @@ func (s *PurchaseService) Create(c *gin.Context, req *model.CreatePurchaseOrderR
 	return s.purchaseRepo.GetByID(c, po.ID)
 }
 
-// Confirm 确认入库：仅 pending 可入库；逐条增加库存并写 refType=purchase 流水，状态置 completed。
+// Confirm 确认入库：仅 pending 可入库。
+// 改造为「单事务 + 行级抢锁」：在库存仓储提供的事务内，先把状态由 pending 原子置为 completed
+// （ConfirmTx 返回受影响行数），再逐条把明细入库（AdjustTx，与状态更新在同一事务）：
+//   - 受影响行数=1：抢到锁，入库明细；任一明细失败整体回滚，状态也回到 pending，后续重试安全。
+//   - 受影响行数=0：状态已不是 pending（并发请求或重复确认）；若当前已是 completed 则幂等返回成功，
+//     否则报错。
+// 这样保证了原子性（中途失败不残留已提交的部分入库）与并发/重试幂等（库存不会重复加）。
 func (s *PurchaseService) Confirm(c *gin.Context, id int64) (*model.PurchaseOrder, error) {
 	po, err := s.purchaseRepo.GetByID(c, id)
 	if err != nil {
@@ -122,26 +129,41 @@ func (s *PurchaseService) Confirm(c *gin.Context, id int64) (*model.PurchaseOrde
 	if po == nil {
 		return nil, errors.New("采购单不存在")
 	}
-	if po.Status != model.PurchaseStatusPending {
-		return nil, errors.New("仅待入库的采购单可以确认入库")
-	}
 	if len(po.Items) == 0 {
 		return nil, errors.New("采购单没有明细，无法入库")
 	}
 
-	// 逐条入库（Adjust 自带事务与库存校验，after<0 不会发生在入库场景）
-	for _, it := range po.Items {
-		if err := s.inventoryRepo.Adjust(
-			c, po.WarehouseID, it.ProductID, it.Quantity,
-			model.InvChangeIn, model.InvRefPurchase, po.ID, "采购入库",
-		); err != nil {
-			return nil, fmt.Errorf("入库失败（商品 %d）：%w", it.ProductID, err)
+	confirmErr := s.inventoryRepo.Transact(c, func(tx *gorm.DB) error {
+		affected, e := s.purchaseRepo.ConfirmTx(tx, c, id)
+		if e != nil {
+			return e
 		}
+		if affected == 0 {
+			// 状态已不是 pending：可能是并发请求或重复确认。查询当前状态，completed 则幂等成功。
+			// 注意：必须用同一事务句柄 tx 读，走 repo 的非事务 db 会另开连接，
+			// 既看不到本事务视图，也会在连接受限时死锁。
+			cur, e2 := s.purchaseRepo.GetStatusTx(tx, c, id)
+			if e2 != nil {
+				return e2
+			}
+			if cur == model.PurchaseStatusCompleted {
+				return nil
+			}
+			return errors.New("采购单状态已变更，无法重复入库")
+		}
+		// 已抢到锁，逐条入库（与状态更新同一事务；任一失败整体回滚，后续重试安全）
+		for _, it := range po.Items {
+			if e := s.inventoryRepo.AdjustTx(tx, c, po.WarehouseID, it.ProductID, it.Quantity,
+				model.InvChangeIn, model.InvRefPurchase, po.ID, "采购入库"); e != nil {
+				return fmt.Errorf("入库失败（商品 %d）：%w", it.ProductID, e)
+			}
+		}
+		return nil
+	})
+	if confirmErr != nil {
+		return nil, confirmErr
 	}
-
-	if err := s.purchaseRepo.UpdateStatus(c, id, model.PurchaseStatusCompleted); err != nil {
-		return nil, err
-	}
+	// 返回最新采购单（含最新状态）
 	return s.purchaseRepo.GetByID(c, id)
 }
 

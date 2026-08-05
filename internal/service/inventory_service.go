@@ -2,8 +2,10 @@ package service
 
 import (
 	"errors"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"whalecloud/go-webapp/internal/model"
 	"whalecloud/go-webapp/internal/repository"
@@ -136,4 +138,57 @@ func (s *InventoryService) ListHistory(c *gin.Context, q *model.ListHistoryQuery
 		views = append(views, v)
 	}
 	return views, total, nil
+}
+
+// Transfer 库存调拨（跨仓库转移，原子操作）：源仓减、目标仓加，两笔流水 refID 相同（便于追溯），同一事务。
+// 源仓库存不足时由 changeCore 自动报错（可用库存不可为负），整体回滚。
+func (s *InventoryService) Transfer(c *gin.Context, req *model.TransferRequest) error {
+	if req.FromWarehouseID == req.ToWarehouseID {
+		return errors.New("源仓库与目标仓库不能相同")
+	}
+	if req.Quantity <= 0 {
+		return errInvalidQty
+	}
+	// 校验仓库存在且启用
+	fromWH, err := s.warehouseRepo.GetByID(c, req.FromWarehouseID)
+	if err != nil {
+		return err
+	}
+	if fromWH == nil || fromWH.Status != 1 {
+		return errors.New("源仓库不存在或已停用")
+	}
+	toWH, err := s.warehouseRepo.GetByID(c, req.ToWarehouseID)
+	if err != nil {
+		return err
+	}
+	if toWH == nil || toWH.Status != 1 {
+		return errors.New("目标仓库不存在或已停用")
+	}
+	p, err := s.productRepo.GetByID(c, req.ProductID)
+	if err != nil {
+		return err
+	}
+	if p == nil {
+		return errors.New("商品不存在")
+	}
+	// 生成调拨关联 ID（两笔流水共用），用于把一次调拨的转出/转入关联起来
+	transferID := generateTransferID()
+	return s.repo.Transact(c, func(tx *gorm.DB) error {
+		// 源仓减（可用库存不足会由 changeCore 报错并整体回滚）
+		if e := s.repo.AdjustTx(tx, c, req.FromWarehouseID, req.ProductID, -req.Quantity,
+			model.InvChangeTransfer, model.InvRefTransfer, transferID, "库存调拨转出"); e != nil {
+			return e
+		}
+		// 目标仓加
+		if e := s.repo.AdjustTx(tx, c, req.ToWarehouseID, req.ProductID, req.Quantity,
+			model.InvChangeTransfer, model.InvRefTransfer, transferID, "库存调拨转入"); e != nil {
+			return e
+		}
+		return nil
+	})
+}
+
+// generateTransferID 生成调拨关联 ID（int64，纳秒时间戳，并发碰撞概率极低，足够唯一追溯）
+func generateTransferID() int64 {
+	return time.Now().UnixNano()
 }
