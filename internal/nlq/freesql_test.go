@@ -9,6 +9,7 @@ func TestValidateFreeSQL(t *testing.T) {
 		name    string
 		sql     string
 		wantErr bool
+		modern  bool
 		check   func(t *testing.T, final string, args []interface{})
 	}{
 		{
@@ -104,6 +105,26 @@ func TestValidateFreeSQL(t *testing.T) {
 					t.Fatalf("不应残留 JSON 箭头运算符: %q", final)
 				}
 			}},
+		{name: "现代模式：允许 CTE (MySQL8.0)", modern: true,
+			sql: "WITH sales AS (SELECT oi.product_id, SUM(oi.quantity) q FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.tenant_id = __TID__ GROUP BY oi.product_id) SELECT p.name FROM sales JOIN products p ON p.id = sales.product_id WHERE p.tenant_id = __TID__",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "WITH sales AS") {
+					t.Fatalf("CTE 未被保留: %q", final)
+				}
+				if !contains(final, "p.tenant_id = 42") {
+					t.Fatalf("租户未注入: %q", final)
+				}
+			}},
+		{name: "现代模式：允许 JSON 箭头 ->> (MySQL8.0)", modern: true,
+			sql:      "SELECT oh.created_at, CONCAT(before->>'$.status',' -> ',after->>'$.status') AS chg FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1' ORDER BY oh.created_at ASC",
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "->>") {
+					t.Fatalf("JSON 箭头运算符 ->> 未被保留: %q", final)
+				}
+				if !contains(final, "oh.tenant_id = 42") {
+					t.Fatalf("租户未注入: %q", final)
+				}
+			}},
 		{name: "拒绝幻觉表sales", sql: "SELECT p.name, SUM(s.q) FROM sales s JOIN products p ON p.id = s.product_id WHERE p.tenant_id = __TID__", wantErr: true},
 		{name: "拒绝 users 敏感列", sql: "SELECT id, password FROM users WHERE tenant_id = __TID__", wantErr: true},
 		{name: "拒绝敏感列", sql: "SELECT password FROM products WHERE tenant_id = __TID__", wantErr: true},
@@ -113,11 +134,73 @@ func TestValidateFreeSQL(t *testing.T) {
 		{name: "拒绝无租户表(仅关联表)", sql: "SELECT * FROM product_warehouses", wantErr: true},
 		{name: "拒绝 ? 占位符", sql: "SELECT name FROM products WHERE tenant_id = __TID__ AND id = ?", wantErr: true},
 		{name: "拒绝 CANNOT 标记", sql: "-- CANNOT", wantErr: true},
+		{name: "现代模式：允许递归CTE做多级分类追溯(MySQL8.0)", modern: true,
+			sql: `WITH RECURSIVE book_cats AS (
+    SELECT id FROM categories
+    WHERE tenant_id = __TID__ AND (name LIKE '%书籍%' OR name LIKE '%book%')
+    UNION ALL
+    SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id
+    WHERE c.tenant_id = __TID__
+)
+SELECT p.sku, p.name, c.name AS category
+FROM products p
+JOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__
+WHERE p.tenant_id = __TID__ AND p.category_id IN (SELECT id FROM book_cats)`,
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "WITH RECURSIVE book_cats AS") {
+					t.Fatalf("递归 CTE 未被保留: %q", final)
+				}
+				if !contains(final, "p.tenant_id = 42") {
+					t.Fatalf("租户未注入: %q", final)
+				}
+			}},
+		{name: "拒绝引用未声明别名 u（写出 u.name 却没 JOIN users）", sql: "SELECT o.order_no, u.name FROM orders o WHERE o.tenant_id = __TID__", wantErr: true},
+		{name: "拒绝引用未声明别名（多CTE但漏 JOIN users）", modern: true,
+			sql: `WITH RECURSIVE book_cats AS (
+    SELECT id FROM categories WHERE tenant_id = __TID__ AND (name LIKE '%书籍%')
+    UNION ALL
+    SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id WHERE c.tenant_id = __TID__
+),
+book_products AS (
+    SELECT p.id FROM products p JOIN book_cats bc ON p.category_id = bc.id WHERE p.tenant_id = __TID__
+)
+SELECT DISTINCT o.order_no, o.created_at, u.name AS operator_name
+FROM orders o
+JOIN order_items oi ON o.id = oi.order_id
+LEFT JOIN book_products bp ON oi.product_id = bp.id
+WHERE o.tenant_id = __TID__ AND bp.id IS NULL
+ORDER BY o.created_at DESC`, wantErr: true},
+		{name: "合法：多CTE排除书籍类订单(改用 customer_name 快照列)", modern: true,
+			sql: `WITH RECURSIVE book_cats AS (
+    SELECT id FROM categories WHERE tenant_id = __TID__ AND (name LIKE '%书籍%')
+    UNION ALL
+    SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id WHERE c.tenant_id = __TID__
+),
+book_products AS (
+    SELECT p.id FROM products p JOIN book_cats bc ON p.category_id = bc.id WHERE p.tenant_id = __TID__
+)
+SELECT DISTINCT o.order_no, o.created_at, o.customer_name
+FROM orders o
+JOIN order_items oi ON o.id = oi.order_id
+LEFT JOIN book_products bp ON oi.product_id = bp.id
+WHERE o.tenant_id = __TID__ AND bp.id IS NULL
+ORDER BY o.created_at DESC`,
+			check: func(t *testing.T, final string, args []interface{}) {
+				if !contains(final, "WITH RECURSIVE book_cats AS") {
+					t.Fatalf("递归 CTE 未被保留: %q", final)
+				}
+				if !contains(final, "book_products bp") {
+					t.Fatalf("book_products 关联未保留: %q", final)
+				}
+				if !contains(final, "o.tenant_id = 42") {
+					t.Fatalf("租户未注入: %q", final)
+				}
+			}},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			final, args, err := ValidateFreeSQL(c.sql, tid, 200)
+			final, args, err := ValidateFreeSQL(c.sql, tid, 200, c.modern)
 			if c.wantErr {
 				if err == nil {
 					t.Fatalf("期望报错但未报；final=%q", final)
@@ -129,6 +212,50 @@ func TestValidateFreeSQL(t *testing.T) {
 			}
 			if c.check != nil {
 				c.check(t, final, args)
+			}
+		})
+	}
+}
+
+func TestExtractSQL(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string // 期望抽取出的纯 SQL（已去围栏、截到分号、trim）
+	}{
+		{
+			name: "递归CTE带解释前缀与代码围栏：不得截断 WITH 前缀",
+			raw: `为了查询非书籍类商品，并确保排除所有书籍及其后代分类下的商品，我们可以使用递归CTE来收集所有书籍类及其子类的ID，然后在主查询中通过NOT IN条件进行过滤。以下是具体的SQL语句：
+
+` + "```sql" + `
+WITH RECURSIVE book_cats AS (
+    SELECT id FROM categories WHERE tenant_id = __TID__ AND (name LIKE '%书籍%' OR name LIKE '%book%')
+    UNION ALL
+    SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id WHERE c.tenant_id = __TID__
+)
+SELECT p.sku, p.name, c.name AS category
+FROM products p
+JOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__
+WHERE p.tenant_id = __TID__ AND p.category_id NOT IN (SELECT id FROM book_cats);
+` + "```",
+			want: "WITH RECURSIVE book_cats AS (\n    SELECT id FROM categories WHERE tenant_id = __TID__ AND (name LIKE '%书籍%' OR name LIKE '%book%')\n    UNION ALL\n    SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id WHERE c.tenant_id = __TID__\n)\nSELECT p.sku, p.name, c.name AS category\nFROM products p\nJOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__\nWHERE p.tenant_id = __TID__ AND p.category_id NOT IN (SELECT id FROM book_cats)",
+		},
+		{
+			name: "普通SELECT：锚定到第一个 SELECT",
+			raw:  "以下是SQL：\n```sql\nSELECT id, name FROM products WHERE tenant_id = __TID__;\n```",
+			want: "SELECT id, name FROM products WHERE tenant_id = __TID__",
+		},
+		{
+			name: "无围栏的裸CTE：锚定到 WITH",
+			raw:  "WITH t AS (SELECT id FROM products WHERE tenant_id = __TID__) SELECT * FROM t",
+			want: "WITH t AS (SELECT id FROM products WHERE tenant_id = __TID__) SELECT * FROM t",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := extractSQL(c.raw)
+			if got != c.want {
+				t.Fatalf("extractSQL 不符:\n got=%q\nwant=%q", got, c.want)
 			}
 		})
 	}

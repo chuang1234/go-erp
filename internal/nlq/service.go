@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"whalecloud/go-webapp/internal/config"
 	"whalecloud/go-webapp/pkg/logger"
@@ -19,6 +20,9 @@ type Service struct {
 	db            *gorm.DB
 	cfg           config.NLQConfig
 	ollamaEnabled bool
+	mysqlVersion  string    // 探测缓存的底层 MySQL 版本串
+	modernSQLFlag bool       // 是否 >= 8.0（支持 CTE 与 JSON 箭头）
+	detectOnce    sync.Once  // 保证只探测一次 VERSION()
 }
 
 // NewService 构造 Service。ollama 为 nil 或 ollamaEnabled=false 时，Ask 会返回友好错误。
@@ -192,7 +196,7 @@ func (s *Service) askFreeSQL(ctx context.Context, tenantID int64, question strin
 			return s.fallbackToGeneric(ctx, question,
 				"该问题不属于可查询的业务数据范围，已转由智能助手回答。", history), nil
 		}
-		finalSQL, args, verr := ValidateFreeSQL(genSQL, tenantID, s.cfg.MaxRows)
+		finalSQL, args, verr := ValidateFreeSQL(genSQL, tenantID, s.cfg.MaxRows, s.modernSQL())
 		if verr != nil {
 			logger.Warn("[AI] 自由SQL 安全校验未通过 (第 %d 次): %v", attempt+1, verr)
 			lastErr = verr
@@ -211,8 +215,11 @@ func (s *Service) askFreeSQL(ctx context.Context, tenantID int64, question strin
 		var rows []map[string]interface{}
 		if derr := s.db.Raw(finalSQL, args...).Scan(&rows).Error; derr != nil {
 			logger.Error("[AI] 自由SQL 执行失败 (第 %d 次): %v", attempt+1, derr)
-			return s.fallbackToGeneric(ctx, question,
-				"查询执行失败（可能是字段名或语法问题），请换种问法，或直接询问我其它问题。", history), nil
+			// 执行失败通常是字段名/表别名未正确 JOIN 等语法问题，而非「问题不可查」；
+			// 把错误反馈给模型修正后重试（correctSQL 会拿到此错误），最多 freeSQLMaxAttempts 次，
+			// 避免一次执行错误就退化到通用对话兜底（那样只会返回无意义的话术）。
+			lastErr = fmt.Errorf("SQL 执行失败（%v）；请检查：是否引用了未 JOIN 的表别名（如写出 u.name 却没 JOIN users）、列名是否拼写正确、JSON 列提取语法是否正确，然后重新生成一条可执行的 SQL", derr)
+			continue
 		}
 		if len(rows) == 0 {
 			// 无数据自检：是否因条件过严（如多余的日期窗口/状态限制）导致无结果
