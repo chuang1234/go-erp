@@ -15,6 +15,8 @@ import InventoryTransfer from '@/pages/InventoryTransfer/InventoryTransfer'
 import Customer from '@/pages/Customer/Customer'
 import Supplier from '@/pages/Supplier/Supplier'
 import Purchase from '@/pages/Purchase/Purchase'
+import Finance from '@/pages/Finance/Finance'
+import Stocktake from '@/pages/Stocktake/Stocktake'
 import AIChat from '@/pages/AIChat/AIChat'
 
 export default function App() {
@@ -42,6 +44,8 @@ export default function App() {
         <Route path="customers" element={<Customer />} />
         <Route path="suppliers" element={<Supplier />} />
         <Route path="purchases" element={<Purchase />} />
+        <Route path="finance" element={<Finance />} />
+        <Route path="stocktakes" element={<Stocktake />} />
         <Route path="ai" element={<AIChat />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>

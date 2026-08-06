@@ -15,6 +15,11 @@ import (
 type InventoryRepository interface {
 	// Get 获取某仓库某商品的库存（不存在返回 nil, nil）
 	Get(c *gin.Context, warehouseID, productID int64) (*model.Inventory, error)
+	// GetTx 在调用方事务中读取某仓库某商品的库存（不存在返回 nil, nil）。
+	// 事务内读必须走同一句柄，禁止调用非事务的 Get（会另开连接，脱离事务视图）。
+	GetTx(tx *gorm.DB, c *gin.Context, warehouseID, productID int64) (*model.Inventory, error)
+	// ListByWarehouse 取某仓库下全部库存行（不分页），用于盘点建单时生成账面快照。
+	ListByWarehouse(c *gin.Context, warehouseID int64) ([]model.Inventory, error)
 	// Adjust 在一个事务中调整可用库存并写入流水（自动处理不存在时的创建）。
 	// delta 可为负（出库/扣减），变动后可用数量不可为负。不影响锁定库存。
 	Adjust(c *gin.Context, warehouseID, productID, delta int64, changeType, refType string, refID int64, remark string) error
@@ -68,6 +73,32 @@ func (r *inventoryRepositoryDB) Get(c *gin.Context, warehouseID, productID int64
 		return nil, err
 	}
 	return &inv, nil
+}
+
+// GetTx 在调用方事务中读取库存（不存在返回 nil, nil）。
+func (r *inventoryRepositoryDB) GetTx(tx *gorm.DB, c *gin.Context, warehouseID, productID int64) (*model.Inventory, error) {
+	if tx == nil {
+		tx = r.db
+	}
+	var inv model.Inventory
+	if err := tx.WithContext(c).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", context.TenantID(c), warehouseID, productID).
+		First(&inv).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &inv, nil
+}
+
+// ListByWarehouse 取某仓库下全部库存行（不分页，按商品 ID 升序），用于盘点建单快照。
+func (r *inventoryRepositoryDB) ListByWarehouse(c *gin.Context, warehouseID int64) ([]model.Inventory, error) {
+	var list []model.Inventory
+	err := r.db.WithContext(c).
+		Where("tenant_id = ? AND warehouse_id = ?", context.TenantID(c), warehouseID).
+		Order("product_id ASC").Find(&list).Error
+	return list, err
 }
 
 // changeCore 核心库存变动：在给定 *gorm.DB（可以已经是调用方开启的事务）中，

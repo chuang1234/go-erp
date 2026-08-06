@@ -20,6 +20,8 @@ import {
   RobotOutlined,
   HistoryOutlined,
   SwapOutlined,
+  AccountBookOutlined,
+  AuditOutlined,
 } from '@ant-design/icons'
 import { useAuth } from '@/store/AuthContext'
 import { useTranslation } from '@/i18n'
@@ -46,11 +48,13 @@ export default function MainLayout() {
     '/products': 'sub-products',
     '/inventories': 'sub-products',
     '/inventory-transfers': 'sub-products',
+    '/stocktakes': 'sub-products',
     '/orders': 'sub-sales',
     '/order-history': 'sub-sales',
     '/customers': 'sub-sales',
     '/purchases': 'sub-purchase',
     '/suppliers': 'sub-purchase',
+    '/finance': 'sub-finance',
     '/users': 'sub-system',
     '/profile': 'sub-system',
   }
@@ -78,6 +82,7 @@ export default function MainLayout() {
         { key: '/products', icon: <AppstoreOutlined />, label: t('menu.products') },
         { key: '/inventories', icon: <DatabaseOutlined />, label: t('menu.inventories') },
         { key: '/inventory-transfers', icon: <SwapOutlined />, label: t('inventory.transferTitle') },
+        { key: '/stocktakes', icon: <AuditOutlined />, label: t('menu.stocktake') },
       ],
     },
     {
@@ -97,6 +102,14 @@ export default function MainLayout() {
       children: [
         { key: '/purchases', icon: <InboxOutlined />, label: t('menu.purchases') },
         { key: '/suppliers', icon: <SolutionOutlined />, label: t('menu.suppliers') },
+      ],
+    },
+    {
+      key: 'sub-finance',
+      icon: <AccountBookOutlined />,
+      label: t('menu.groupFinance'),
+      children: [
+        { key: '/finance', icon: <AccountBookOutlined />, label: t('menu.finance') },
       ],
     },
     ...(isAdmin

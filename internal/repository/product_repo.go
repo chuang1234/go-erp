@@ -17,6 +17,8 @@ type ProductRepository interface {
 	Update(c *gin.Context, p *model.Product) error
 	Delete(c *gin.Context, id int64) error
 	List(c *gin.Context, q *model.ProductListQuery) ([]model.Product, int64, error)
+	// ListByIDs 取租户内、且 id 在给定集合中的商品（批量取名称/SKU 快照，避免 N+1 查询）。
+	ListByIDs(c *gin.Context, ids []int64) ([]model.Product, error)
 }
 
 type productRepositoryDB struct {
@@ -40,6 +42,17 @@ func (r *productRepositoryDB) GetByID(c *gin.Context, id int64) (*model.Product,
 		return nil, err
 	}
 	return &p, nil
+}
+
+func (r *productRepositoryDB) ListByIDs(c *gin.Context, ids []int64) ([]model.Product, error) {
+	if len(ids) == 0 {
+		return []model.Product{}, nil
+	}
+	var list []model.Product
+	err := r.db.WithContext(c).
+		Where("tenant_id = ? AND id IN ?", context.TenantID(c), ids).
+		Find(&list).Error
+	return list, err
 }
 
 func (r *productRepositoryDB) Update(c *gin.Context, p *model.Product) error {

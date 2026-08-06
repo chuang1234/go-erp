@@ -122,3 +122,28 @@ request.interceptors.response.use(
 )
 
 export default request
+
+// downloadFile 触发文件下载（用于报表导出）。
+// 直接走 axios 而非 request 实例：导出接口返回的是文件流（非统一 JSON 响应），
+// 若走 request 的响应拦截器会因 res.code 缺失被当作错误拦截。
+export function downloadFile(url: string, filename: string, params?: Record<string, unknown>) {
+  const token = getAccessToken()
+  return axios
+    .get(url, {
+      baseURL: '/api/v1',
+      params,
+      responseType: 'blob',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+    .then((resp) => {
+      const blob = resp.data as Blob
+      const objectUrl = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = objectUrl
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      window.URL.revokeObjectURL(objectUrl)
+    })
+}

@@ -70,6 +70,12 @@ func Init(cfg *config.DatabaseConfig) (*gorm.DB, error) {
 		&model.Supplier{},
 		&model.PurchaseOrder{},
 		&model.PurchaseOrderItem{},
+		&model.Receivable{},
+		&model.Payable{},
+		&model.Receipt{},
+		&model.Payment{},
+		&model.Stocktake{},
+		&model.StocktakeItem{},
 	); err != nil {
 		return nil, fmt.Errorf("数据库迁移失败: %w", err)
 	}

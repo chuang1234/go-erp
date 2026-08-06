@@ -532,3 +532,222 @@ export interface MonthCount {
   month: string // 形如 "2026-02"
   count: number
 }
+
+// ---------- 财务：应收应付 ----------
+export interface Receivable {
+  id: number
+  tenantId: number
+  customerId: number
+  customerName: string
+  sourceType: string // order | manual
+  sourceId: number
+  invoiceNo: string
+  amount: number
+  paidAmount: number
+  outstanding: number
+  dueDate: string // yyyy-MM-dd
+  status: string // pending | partial | paid | overdue
+  remark: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateReceivableRequest {
+  customerId: number
+  invoiceNo?: string
+  amount: number
+  dueDate?: string
+  sourceType?: string
+  sourceId?: number
+  remark?: string
+}
+
+export interface UpdateReceivableRequest {
+  customerId?: number
+  invoiceNo?: string
+  amount?: number
+  dueDate?: string
+  status?: string
+  remark?: string
+}
+
+export interface RecordReceiptRequest {
+  amount: number
+  method?: string
+  receivedAt?: string
+  remark?: string
+}
+
+export interface Payable {
+  id: number
+  tenantId: number
+  supplierId: number
+  supplierName: string
+  sourceType: string // purchase | manual
+  sourceId: number
+  invoiceNo: string
+  amount: number
+  paidAmount: number
+  outstanding: number
+  dueDate: string
+  status: string // pending | partial | paid | overdue
+  remark: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreatePayableRequest {
+  supplierId: number
+  invoiceNo?: string
+  amount: number
+  dueDate?: string
+  sourceType?: string
+  sourceId?: number
+  remark?: string
+}
+
+export interface UpdatePayableRequest {
+  supplierId?: number
+  invoiceNo?: string
+  amount?: number
+  dueDate?: string
+  status?: string
+  remark?: string
+}
+
+export interface RecordPaymentRequest {
+  amount: number
+  method?: string
+  paidAt?: string
+  remark?: string
+}
+
+export interface Receipt {
+  id: number
+  tenantId: number
+  customerId: number
+  customerName: string
+  receivableId: number
+  amount: number
+  method: string
+  receivedAt: string
+  remark: string
+  createdAt: string
+}
+
+export interface Payment {
+  id: number
+  tenantId: number
+  supplierId: number
+  supplierName: string
+  payableId: number
+  amount: number
+  method: string
+  paidAt: string
+  remark: string
+  createdAt: string
+}
+
+export interface FinanceSummary {
+  totalReceivable: number
+  totalReceived: number
+  overdueReceivable: number
+  totalPayable: number
+  totalPaid: number
+}
+
+// 财务单据状态：text 为 i18n key，color 为 antd Tag 颜色
+export const FINANCE_STATUS: Record<string, { text: string; color: string }> = {
+  pending: { text: 'finance.statusPending', color: 'default' },
+  partial: { text: 'finance.statusPartial', color: 'orange' },
+  paid: { text: 'finance.statusPaid', color: 'green' },
+  overdue: { text: 'finance.statusOverdue', color: 'red' },
+}
+
+// 收付款方式：text 为 i18n key，color 为 antd Tag 颜色
+export const PAY_METHOD: Record<string, { text: string; color: string }> = {
+  cash: { text: 'finance.methodCash', color: 'green' },
+  bank: { text: 'finance.methodBank', color: 'blue' },
+  alipay: { text: 'finance.methodAlipay', color: 'cyan' },
+  wechat: { text: 'finance.methodWechat', color: 'green' },
+  other: { text: 'finance.methodOther', color: 'default' },
+}
+
+// ---------- 库存盘点 ----------
+
+export interface Stocktake {
+  id: number
+  tenantId: number
+  code: string
+  warehouseId: number
+  warehouseName: string
+  status: string
+  totalItems: number
+  countedItems: number
+  profitQty: number
+  lossQty: number
+  remark: string
+  operatorId: number
+  operatorName: string
+  completedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StocktakeItem {
+  id: number
+  tenantId: number
+  stocktakeId: number
+  productId: number
+  productName: string
+  productSku: string
+  unit: string
+  bookQty: number
+  physicalQty: number
+  diffQty: number
+  counted: boolean
+  remark: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StocktakeDetail extends Stocktake {
+  items: StocktakeItem[]
+}
+
+export interface CreateStocktakeRequest {
+  warehouseId: number
+  productIds?: number[]
+  remark?: string
+}
+
+export interface AddStocktakeItemRequest {
+  productId: number
+  remark?: string
+}
+
+export interface RecordStocktakeItemRequest {
+  physicalQty: number
+  remark?: string
+}
+
+export interface BatchRecordStocktakeRequest {
+  items: { itemId: number; physicalQty: number; remark?: string }[]
+}
+
+export interface StocktakeSummary {
+  draftCount: number
+  countingCount: number
+  completedCount: number
+  cancelledCount: number
+  totalProfitQty: number
+  totalLossQty: number
+}
+
+// 盘点单状态：text 为 i18n key，color 为 antd Tag 颜色
+export const STOCKTAKE_STATUS: Record<string, { text: string; color: string }> = {
+  draft: { text: 'stocktake.statusDraft', color: 'default' },
+  counting: { text: 'stocktake.statusCounting', color: 'processing' },
+  completed: { text: 'stocktake.statusCompleted', color: 'green' },
+  cancelled: { text: 'stocktake.statusCancelled', color: 'red' },
+}

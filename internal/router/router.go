@@ -43,6 +43,8 @@ func NewRouter(cfg *config.Config, db *gorm.DB) *Router {
 	supplierRepo := repository.NewSupplierRepositoryDB(db)
 	purchaseRepo := repository.NewPurchaseRepositoryDB(db)
 	pwRepo := repository.NewProductWarehouseRepositoryDB(db)
+	financeRepo := repository.NewFinanceRepositoryDB(db)
+	stocktakeRepo := repository.NewStocktakeRepos(db)
 
 	// --- 依赖注入：服务 ---
 	authSvc := service.NewAuthService(userRepo, tenantRepo, refreshRepo,
@@ -57,6 +59,8 @@ func NewRouter(cfg *config.Config, db *gorm.DB) *Router {
 	productSvc := service.NewProductService(productRepo, categoryRepo, inventoryRepo, pwRepo, warehouseRepo)
 	orderSvc := service.NewOrderService(orderRepo, productRepo, warehouseRepo, inventoryRepo, customerRepo, db)
 	statSvc := service.NewStatisticsService(db, inventoryRepo)
+	financeSvc := service.NewFinanceService(financeRepo, customerRepo, supplierRepo, orderRepo, purchaseRepo, db)
+	stocktakeSvc := service.NewStocktakeService(stocktakeRepo, inventoryRepo, productRepo, warehouseRepo, db)
 
 	// --- 依赖注入：处理器 ---
 	authHandler := handler.NewAuthHandler(authSvc)
@@ -70,6 +74,8 @@ func NewRouter(cfg *config.Config, db *gorm.DB) *Router {
 	supplierHandler := handler.NewSupplierHandler(supplierSvc)
 	purchaseHandler := handler.NewPurchaseHandler(purchaseSvc)
 	statHandler := handler.NewStatisticsHandler(statSvc)
+	financeHandler := handler.NewFinanceHandler(financeSvc)
+	stocktakeHandler := handler.NewStocktakeHandler(stocktakeSvc)
 
 	// 智能问数（NLQ）：自然语言 → 只读模板查询 → 模型汇总
 	// 大模型客户端可配置为本地 Ollama 或云端 OpenAI 兼容（DeepSeek / 通义千问 / 等），
@@ -88,7 +94,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB) *Router {
 
 	// --- 注册路由 ---
 	registerRoutes(engine, cfg.JWT.Secret,
-		authHandler, userHandler, warehouseHandler, categoryHandler, inventoryHandler, productHandler, orderHandler, customerHandler, supplierHandler, purchaseHandler, statHandler, nlqHandler)
+		authHandler, userHandler, warehouseHandler, categoryHandler, inventoryHandler, productHandler, orderHandler, customerHandler, supplierHandler, purchaseHandler, statHandler, nlqHandler, financeHandler, stocktakeHandler)
 
 	return &Router{engine: engine}
 }
@@ -109,6 +115,8 @@ func registerRoutes(
 	purchaseHandler *handler.PurchaseHandler,
 	statHandler *handler.StatisticsHandler,
 	nlqHandler *nlq.Handler,
+	financeHandler *handler.FinanceHandler,
+	stocktakeHandler *handler.StocktakeHandler,
 ) {
 	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
@@ -243,6 +251,55 @@ func registerRoutes(
 			purchases.POST("/:id/confirm", purchaseHandler.Confirm) // 确认入库（增库存 + 写采购流水）
 			purchases.PUT("/:id/status", purchaseHandler.UpdateStatus)
 			purchases.DELETE("/:id", purchaseHandler.Delete)
+		}
+
+		// 财务管理：管理员 / 经理（应收应付、收付款、报表导出）
+		finance := protected.Group("/finance")
+		finance.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			finance.GET("/summary", financeHandler.Summary)
+			// 应收账款
+			finance.GET("/receivables", financeHandler.ListReceivables)
+			finance.GET("/receivables/export", financeHandler.ExportReceivables)
+			finance.POST("/receivables", financeHandler.CreateReceivable)
+			finance.GET("/receivables/:id", financeHandler.GetReceivable)
+			finance.PUT("/receivables/:id", financeHandler.UpdateReceivable)
+			finance.DELETE("/receivables/:id", financeHandler.DeleteReceivable)
+			finance.POST("/receivables/:id/receipt", financeHandler.RecordReceivableReceipt)
+			finance.POST("/receivables/:id/mark-paid", financeHandler.MarkReceivablePaid)
+			// 应付账款
+			finance.GET("/payables", financeHandler.ListPayables)
+			finance.GET("/payables/export", financeHandler.ExportPayables)
+			finance.POST("/payables", financeHandler.CreatePayable)
+			finance.GET("/payables/:id", financeHandler.GetPayable)
+			finance.PUT("/payables/:id", financeHandler.UpdatePayable)
+			finance.DELETE("/payables/:id", financeHandler.DeletePayable)
+			finance.POST("/payables/:id/payment", financeHandler.RecordPayablePayment)
+			finance.POST("/payables/:id/mark-paid", financeHandler.MarkPayablePaid)
+			// 收付款记录
+			finance.GET("/receipts", financeHandler.ListReceipts)
+			finance.GET("/payments", financeHandler.ListPayments)
+			// 从订单 / 采购单同步生成
+			finance.POST("/sync/receivables", financeHandler.SyncReceivables)
+			finance.POST("/sync/payables", financeHandler.SyncPayables)
+		}
+
+		// 库存盘点：管理员 / 经理（建单、录实盘、完成校正库存、差异表导出）
+		stocktake := protected.Group("/stocktakes")
+		stocktake.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
+		{
+			stocktake.GET("", stocktakeHandler.List)
+			stocktake.POST("", stocktakeHandler.Create)
+			stocktake.GET("/summary", stocktakeHandler.Summary)
+			stocktake.GET("/:id", stocktakeHandler.Get)
+			stocktake.DELETE("/:id", stocktakeHandler.Delete)
+			stocktake.GET("/:id/export", stocktakeHandler.Export)
+			stocktake.GET("/:id/items", stocktakeHandler.ListItems)
+			stocktake.POST("/:id/items", stocktakeHandler.AddItem)
+			stocktake.PUT("/:id/items", stocktakeHandler.BatchRecord)
+			stocktake.PUT("/:id/items/:itemId", stocktakeHandler.RecordItem)
+			stocktake.POST("/:id/complete", stocktakeHandler.Complete)
+			stocktake.POST("/:id/cancel", stocktakeHandler.Cancel)
 		}
 
 		// 仪表盘统计：任意登录用户可见（老板/经理/员工都能看经营概览）
