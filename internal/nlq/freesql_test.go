@@ -116,7 +116,7 @@ func TestValidateFreeSQL(t *testing.T) {
 				}
 			}},
 		{name: "现代模式：允许 JSON 箭头 ->> (MySQL8.0)", modern: true,
-			sql:      "SELECT oh.created_at, CONCAT(before->>'$.status',' -> ',after->>'$.status') AS chg FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1' ORDER BY oh.created_at ASC",
+			sql: "SELECT oh.created_at, CONCAT(before->>'$.status',' -> ',after->>'$.status') AS chg FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1' ORDER BY oh.created_at ASC",
 			check: func(t *testing.T, final string, args []interface{}) {
 				if !contains(final, "->>") {
 					t.Fatalf("JSON 箭头运算符 ->> 未被保留: %q", final)
@@ -256,6 +256,40 @@ WHERE p.tenant_id = __TID__ AND p.category_id NOT IN (SELECT id FROM book_cats);
 			got := extractSQL(c.raw)
 			if got != c.want {
 				t.Fatalf("extractSQL 不符:\n got=%q\nwant=%q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAliasTableMap(t *testing.T) {
+	cases := []struct {
+		name string
+		sql  string
+		want map[string]string // 别名(小写)→表(小写)
+	}{
+		{
+			name: "简单 FROM + JOIN 带别名",
+			sql:  "SELECT p.name FROM products p JOIN inventories i ON i.product_id = p.id WHERE p.tenant_id = __TID__",
+			want: map[string]string{"p": "products", "products": "products", "i": "inventories", "inventories": "inventories"},
+		},
+		{
+			name: "LEFT JOIN users u 与无别名表",
+			sql:  "SELECT ih.change_type, u.name FROM inventory_histories ih LEFT JOIN users u ON u.id = ih.operator_id WHERE ih.tenant_id = __TID__",
+			want: map[string]string{"ih": "inventory_histories", "inventory_histories": "inventory_histories", "u": "users", "users": "users"},
+		},
+		{
+			name: "INNER JOIN 与 AS 显式别名",
+			sql:  "SELECT o.order_no FROM orders o INNER JOIN customers AS c ON c.id = o.customer_id WHERE o.tenant_id = __TID__",
+			want: map[string]string{"o": "orders", "orders": "orders", "c": "customers", "customers": "customers"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := aliasTableMap(c.sql)
+			for k, v := range c.want {
+				if got[k] != v {
+					t.Fatalf("aliasTableMap[%q]=%q, want %q (sql=%q)", k, got[k], v, c.sql)
+				}
 			}
 		})
 	}

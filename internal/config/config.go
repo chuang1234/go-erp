@@ -15,7 +15,8 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	JWT      JWTConfig      `yaml:"jwt"`
 	Log      LogConfig      `yaml:"log"`
-	Ollama   OllamaConfig   `yaml:"ollama"` // 本地大模型（Ollama）配置
+	Ollama   OllamaConfig   `yaml:"ollama"` // 本地大模型（Ollama）配置（向后兼容；当配置了 llm 段时以 llm 为准）
+	LLM      LLMConfig      `yaml:"llm"`    // 统一大模型客户端配置：本地 Ollama 或云端 OpenAI 兼容（DeepSeek / 通义千问 / 等）
 	NLQ      NLQConfig      `yaml:"nlq"`    // 自然语言问数（智能问数）配置
 }
 
@@ -27,14 +28,34 @@ type OllamaConfig struct {
 	TimeoutSec int    `yaml:"timeoutSec"` // 单次请求超时（秒）
 }
 
+// LLMConfig 统一大模型客户端配置：可走本地 Ollama，或云端 OpenAI 兼容（DeepSeek / 通义千问 / 等主流模型）。
+//
+//   - provider: "ollama" 使用 Ollama 原生 /api/chat 接口；baseURL 默认 http://localhost:11434
+//   - provider: "openai" 使用 OpenAI 兼容 /v1/chat/completions 接口；baseURL 填完整前缀，例如：
+//     DeepSeek   -> https://api.deepseek.com/v1
+//     通义千问   -> https://dashscope.aliyuncs.com/compatible-mode/v1
+//     本地Ollama -> http://localhost:11434/v1（Ollama 的 OpenAI 兼容模式）
+//
+// 配置 llm 段后优先于 ollama 段。Fallback 可选：主模型不可达（网络/超时）时自动降级到兜底模型，
+// 例如云端 DeepSeek 为主、本地 Ollama 兜底，实现「云端优先、本地保底」。
+type LLMConfig struct {
+	Provider   string     `yaml:"provider"`   // ollama | openai
+	Model      string     `yaml:"model"`      // 模型名（ollama: qwen2.5-coder:14b；openai: deepseek-v4-flash / qwen-plus 等）
+	BaseURL    string     `yaml:"baseURL"`    // openai provider 需填；ollama 可省略（默认 localhost:11434）
+	APIKey     string     `yaml:"apiKey"`     // 云端模型必填；本地 Ollama 可留空
+	TimeoutSec int        `yaml:"timeoutSec"` // 单次请求超时（秒），默认 120
+	Enabled    bool       `yaml:"enabled"`    // 是否启用该大模型客户端
+	Fallback   *LLMConfig `yaml:"fallback"`   // 可选兜底模型（主模型不可达时降级）
+}
+
 // NLQConfig 智能问数（自然语言 → SQL → 分析）配置
 type NLQConfig struct {
-	Enabled       bool   `yaml:"enabled"`       // 是否开放 /api/v1/nlq 端点
-	MaxRows       int    `yaml:"maxRows"`       // 单次查询结果截断行数（防大结果集拖垮库）
-	AllowFreeSQL  bool   `yaml:"allowFreeSQL"`  // 模板未命中时，是否允许模型自由生成 SQL 并执行（阶段2，默认 true）
-	UseTemplates  *bool  `yaml:"useTemplates"`  // 是否启用查询模板路由（默认 true；关掉则直接走自由 SQL）
-	TavilyAPIKey  string `yaml:"tavilyApiKey"` // Tavily 联网搜索 API Key；配置后通用对话可联网检索最新/外部信息
-	WebSearch     bool   `yaml:"webSearch"`    // 是否启用联网搜索（需同时配置 tavilyApiKey 才生效）
+	Enabled      bool   `yaml:"enabled"`      // 是否开放 /api/v1/nlq 端点
+	MaxRows      int    `yaml:"maxRows"`      // 单次查询结果截断行数（防大结果集拖垮库）
+	AllowFreeSQL bool   `yaml:"allowFreeSQL"` // 模板未命中时，是否允许模型自由生成 SQL 并执行（阶段2，默认 true）
+	UseTemplates *bool  `yaml:"useTemplates"` // 是否启用查询模板路由（默认 true；关掉则直接走自由 SQL）
+	TavilyAPIKey string `yaml:"tavilyApiKey"` // Tavily 联网搜索 API Key；配置后通用对话可联网检索最新/外部信息
+	WebSearch    bool   `yaml:"webSearch"`    // 是否启用联网搜索（需同时配置 tavilyApiKey 才生效）
 }
 
 // TemplatesEnabled 是否启用查询模板路由。未配置（nil）时默认 true。
@@ -132,6 +153,7 @@ func Load(path string) (*Config, error) {
 	cfg.JWT.LoadFromEnv()
 	cfg.Ollama.LoadFromEnv()
 	cfg.NLQ.LoadFromEnv()
+	cfg.LLM.LoadFromEnv()
 
 	return &cfg, nil
 }
@@ -184,6 +206,25 @@ func (o *OllamaConfig) LoadFromEnv() {
 	}
 	if v := os.Getenv("OLLAMA_ENABLED"); v != "" {
 		o.Enabled = v == "true" || v == "1"
+	}
+}
+
+// LoadFromEnv 用环境变量覆盖统一 LLM 配置（仅覆盖主配置，不含 fallback）
+func (l *LLMConfig) LoadFromEnv() {
+	if v := os.Getenv("LLM_PROVIDER"); v != "" {
+		l.Provider = v
+	}
+	if v := os.Getenv("LLM_MODEL"); v != "" {
+		l.Model = v
+	}
+	if v := os.Getenv("LLM_BASE_URL"); v != "" {
+		l.BaseURL = v
+	}
+	if v := os.Getenv("LLM_API_KEY"); v != "" {
+		l.APIKey = v
+	}
+	if v := os.Getenv("LLM_ENABLED"); v != "" {
+		l.Enabled = v == "true" || v == "1"
 	}
 }
 

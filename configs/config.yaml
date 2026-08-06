@@ -27,15 +27,49 @@ log:
   format: console  # console | json
   output: stdout  # stdout | file
 
-# 本地大模型（Ollama）配置：用于「智能问数 / NLQ」
-# 需自行部署 Ollama 并拉取模型，例如：
-#   ollama serve
-#   ollama pull qwen2.5:7b
+# 【旧版配置，保留仅为向后兼容】本地大模型（Ollama）配置。
+# 下面的 llm 段一旦填写了 provider，本段就会被忽略；新项目请直接用 llm 段。
 ollama:
   enabled: true                       # 是否启用 Ollama 调用
   baseURL: "http://localhost:11434"   # Ollama HTTP API 地址
   model: "qwen2.5:14b"                 # 模型名（7B 可做汇总；复杂 SQL 建议 14B+）
   timeoutSec: 120                     # 单次请求超时（秒），AI 问数较慢，放宽到 2 分钟
+
+# 统一大模型客户端配置（智能问数 / NLQ）：可走本地 Ollama，或云端 OpenAI 兼容（DeepSeek / 通义千问 / 等）。
+# 一旦配置了本 llm 段（provider 非空），即以本段为准，忽略上面的 ollama 段。
+# provider:
+#   ollama -> 本地部署，baseURL 默认 http://localhost:11434，model 如 qwen2.5-coder:14b（免费、数据不出本机）
+#   openai -> 云端 OpenAI 兼容，baseURL 填完整前缀：
+#            DeepSeek : https://api.deepseek.com/v1        （模型如 deepseek-v4-flash / deepseek-chat，需 apiKey）
+#            通义千问 : https://dashscope.aliyuncs.com/compatible-mode/v1 （模型如 qwen-plus / qwen-max，需 apiKey）
+#            本机Ollama: http://localhost:11434/v1          （Ollama 的 OpenAI 兼容模式，可免 apiKey）
+# fallback（可选）：主模型不可达时自动降级，例如云端 DeepSeek 为主、本地 Ollama 兜底。
+llm:
+  provider: "openai"                  # ollama | openai
+  model: "deepseek-v4-flash"                # 本地建议换成代码专用的 qwen2.5-coder:14b（SQL 质量更好，需先 ollama pull）
+  baseURL: "https://api.deepseek.com/v1"   # openai 需填完整前缀（见上）；ollama 可省略（默认 localhost:11434）
+  apiKey: ""                          # 云端模型必填；本地 Ollama 可留空。建议改用环境变量 LLM_API_KEY 注入，勿提交进仓库
+  timeoutSec: 120
+  enabled: true
+  # fallback:                         # 可选：主模型「不可达/超时」时自动降级（内容错误不触发，由 correctSQL 重试处理）
+  #   provider: "ollama"
+  #   model: "qwen2.5:14b"
+  #   baseURL: "http://localhost:11434"
+  #   timeoutSec: 120
+
+# 切换到云端只需把上面 llm 段整体替换为（以 DeepSeek 为例）：
+# llm:
+#   provider: "openai"
+#   model: "deepseek-v4-flash"                # 通义千问用 qwen-plus / qwen-max
+#   baseURL: "https://api.deepseek.com/v1"    # 通义千问用 https://dashscope.aliyuncs.com/compatible-mode/v1
+#   apiKey: "sk-xxxx"
+#   timeoutSec: 120
+#   enabled: true
+#   fallback:                                 # 云端不可用时回落本地，保证可用性
+#     provider: "ollama"
+#     model: "qwen2.5:14b"
+#     baseURL: "http://localhost:11434"
+#     timeoutSec: 120
 
 # 智能问数（自然语言 → 模板 SQL / 自由 SQL → 分析）配置
 nlq:
@@ -46,4 +80,4 @@ nlq:
   # 联网搜索（可选）：配置 Tavily API Key 且 webSearch=true 后，通用对话可联网检索最新/外部信息。
   # 也可用环境变量 TAVILY_API_KEY / NLQ_WEB_SEARCH 覆盖。未配置则通用对话仅基于本地模型知识。
   tavilyApiKey: ""       # Tavily API Key（https://tavily.com），留空则不联网
-  webSearch: false        # 是否启用联网搜索（需同时配置 tavilyApiKey）
+  webSearch: true        # 是否启用联网搜索（需同时配置 tavilyApiKey）

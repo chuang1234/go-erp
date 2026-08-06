@@ -72,14 +72,18 @@ func NewRouter(cfg *config.Config, db *gorm.DB) *Router {
 	statHandler := handler.NewStatisticsHandler(statSvc)
 
 	// 智能问数（NLQ）：自然语言 → 只读模板查询 → 模型汇总
+	// 大模型客户端可配置为本地 Ollama 或云端 OpenAI 兼容（DeepSeek / 通义千问 / 等），
+	// 通过 config.yaml 的 llm 段（或旧版 ollama 段）选择；可配置 fallback 自动降级。
 	var nlqHandler *nlq.Handler
 	if cfg.NLQ.Enabled {
-		var ollamaClient *nlq.OllamaClient
-		if cfg.Ollama.Enabled {
-			ollamaClient = nlq.NewOllamaClient(cfg.Ollama)
+		llmClient, llmEnabled, llmErr := nlq.NewLLMClient(cfg)
+		if llmErr != nil {
+			logger.Error("[router] 构造大模型客户端失败: %v", llmErr)
 		}
-		nlqSvc := nlq.NewService(ollamaClient, db, cfg.NLQ, cfg.Ollama.Enabled)
-		nlqHandler = nlq.NewHandler(nlqSvc)
+		if llmClient != nil && llmEnabled {
+			nlqSvc := nlq.NewService(llmClient, db, cfg.NLQ)
+			nlqHandler = nlq.NewHandler(nlqSvc)
+		}
 	}
 
 	// --- 注册路由 ---
@@ -171,10 +175,10 @@ func registerRoutes(
 		inventories := protected.Group("/inventories")
 		inventories.Use(middleware.RequireRole(model.RoleAdmin, model.RoleManager))
 		{
-			inventories.POST("/stock-in", inventoryHandler.StockIn) // 入库 / 调整
-			inventories.POST("/transfer", inventoryHandler.Transfer) // 库存调拨（跨仓库，原子操作）
-			inventories.GET("", inventoryHandler.List)              // 库存列表
-			inventories.GET("/history", inventoryHandler.History)   // 库存流水
+			inventories.POST("/stock-in", inventoryHandler.StockIn)         // 入库 / 调整
+			inventories.POST("/transfer", inventoryHandler.Transfer)        // 库存调拨（跨仓库，原子操作）
+			inventories.GET("", inventoryHandler.List)                      // 库存列表
+			inventories.GET("/history", inventoryHandler.History)           // 库存流水
 			inventories.GET("/transfers", inventoryHandler.TransferHistory) // 调拨历史
 		}
 

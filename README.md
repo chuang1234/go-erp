@@ -313,7 +313,7 @@ function MyPage() {
 
 ## 智能问数（自然语言 → 只读查询 → 分析）
 
-本项目内置「智能问数（NLQ）」能力：用中文提问，后端调用**本地部署的 Ollama 大模型**，按 `nlq.useTemplates` / `nlq.allowFreeSQL` 决定走「查询模板路由」还是「自由生成只读 SQL」（服务端自动注入当前租户 `tenant_id`），执行后把结果交模型汇总为自然语言回答；模板与自由 SQL 均无法回答时，自动转通用对话兜底（可联网检索最新 / 外部信息）。适合老板/业务人员直接问数，且数据不出本机、零 token 成本。
+本项目内置「智能问数（NLQ）」能力：用中文提问，后端调用大模型（**本地 Ollama 或云端 DeepSeek / 通义千问等，可配置切换**），按 `nlq.useTemplates` / `nlq.allowFreeSQL` 决定走「查询模板路由」还是「自由生成只读 SQL」（服务端自动注入当前租户 `tenant_id`），执行后把结果交模型汇总为自然语言回答；模板与自由 SQL 均无法回答时，自动转通用对话兜底（可联网检索最新 / 外部信息）。适合老板/业务人员直接问数——用本地模型可做到数据不出本机、零 token 成本，用云端模型则可显著提升复杂 SQL 的生成准确率。
 
 ### 架构与安全闸门
 
@@ -333,31 +333,85 @@ function MyPage() {
 - **聊天记录持久化**：对话按租户（`ai_chat_history_<tenantId>`）保存在浏览器 localStorage，打开 AI 助手时自动加载**最近 20 条**；可一键「清空聊天记录」。
 - **多轮上下文**：每次提问都会把当前对话历史（最多最近 20 轮）作为上下文一并送入模型，因此即使是刷新后从持久化记录里恢复的旧对话，模型也能理解代词指代、延续前文（如「上面那个商品的库存是多少」）。后端 `Ask` 接收 `history` 字段并透传到模板选择/SQL 生成/汇总/通用对话各环节。
 
+### 大模型选择：本地 or 云端
+
+大模型客户端由 `configs/config.yaml` 的 **`llm` 段**统一配置，支持本地与云端两类 provider，业务代码只依赖 `nlq.LLM` 接口（`internal/nlq/llm.go`），切换模型无需改代码：
+
+| provider | 适用 | baseURL | model 示例 | apiKey |
+| --- | --- | --- | --- | --- |
+| `ollama` | 本地部署，数据不出本机、零 token 成本 | `http://localhost:11434`（默认） | `qwen2.5-coder:14b`、`qwen2.5:14b` | 不需要 |
+| `openai` | 云端及一切 OpenAI 兼容服务 | DeepSeek：`https://api.deepseek.com/v1` | `deepseek-v4-flash`（性价比高，推荐）/ `deepseek-v4-pro` | 必填 |
+| `openai` | 同上 | 通义千问：`https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` / `qwen-max` | 必填 |
+| `openai` | 本机 Ollama 的 OpenAI 兼容模式 | `http://localhost:11434/v1` | 任意已拉取模型 | 可留空 |
+
+> 选型建议：自由 SQL 生成对模型能力较敏感，本地 14B 级模型（尤其非代码专用模型）容易出现列名/别名幻觉。追求准确率优先用云端 **DeepSeek V4-Flash**（价格约 $0.14/$0.28 每百万 token，轻度使用月成本个位数元）；坚持本地则建议换成代码专用的 `qwen2.5-coder:14b`。
+
+**方案 A：本地 Ollama**
+
+```bash
+ollama serve
+ollama pull qwen2.5-coder:14b
+```
+
+```yaml
+llm:
+  provider: "ollama"
+  model: "qwen2.5-coder:14b"
+  baseURL: "http://localhost:11434"
+  timeoutSec: 120
+  enabled: true
+```
+
+**方案 B：云端 DeepSeek / 通义千问**
+
+```yaml
+llm:
+  provider: "openai"
+  model: "deepseek-v4-flash"                # 通义千问改 qwen-plus
+  baseURL: "https://api.deepseek.com/v1"    # 通义千问改 https://dashscope.aliyuncs.com/compatible-mode/v1
+  apiKey: "sk-xxxx"                          # 建议用环境变量 LLM_API_KEY 注入，勿提交进仓库
+  timeoutSec: 120
+  enabled: true
+```
+
+**方案 C：云端为主 + 本地兜底（推荐生产）**
+
+配置 `fallback` 后，主模型出现网络不可达 / 超时等**基础设施故障**时自动降级到兜底模型（模型正常返回但内容有误不会触发降级，那属于逻辑层，由 `correctSQL` 重试处理）：
+
+```yaml
+llm:
+  provider: "openai"
+  model: "deepseek-v4-flash"
+  baseURL: "https://api.deepseek.com/v1"
+  apiKey: "sk-xxxx"
+  timeoutSec: 120
+  enabled: true
+  fallback:
+    provider: "ollama"
+    model: "qwen2.5:14b"
+    baseURL: "http://localhost:11434"
+    timeoutSec: 120
+```
+
+环境变量可覆盖主配置（不含 fallback）：`LLM_PROVIDER` / `LLM_MODEL` / `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_ENABLED`。
+
+> **向后兼容**：`llm.provider` 留空时会自动回退到旧的 `ollama` 段，历史配置无需改动即可继续运行；一旦填写了 `llm.provider`，则以 `llm` 段为准、忽略 `ollama` 段。
+
 ### 启用步骤
 
-1. 部署 Ollama 并拉取模型。当前 `config.yaml` 默认使用 `qwen2.5:14b`，可同时胜任 SQL 生成与联网工具调用（function calling）；若机器资源有限也可改用 `qwen2.5:7b`（汇总更轻，但复杂 SQL / 工具调用质量下降）：
+1. 按上一节选定并配置好 `llm` 段（本地需先 `ollama serve` 并拉取模型）。
 
-   ```bash
-   ollama serve
-   ollama pull qwen2.5:14b
-   ```
-
-2. 在 `configs/config.yaml` 开启：
+2. 在 `configs/config.yaml` 开启 NLQ：
 
    ```yaml
-   ollama:
+   nlq:
      enabled: true
-     baseURL: "http://localhost:11434"
-     model: "qwen2.5:14b"   # 可胜任 SQL 生成与联网工具调用；资源有限可换 7b
-     timeoutSec: 60
-  nlq:
-    enabled: true
-    maxRows: 200
-    allowFreeSQL: true   # 模板未命中时允许模型自由生成 SQL（阶段2）；false 则仅用模板
-    useTemplates: false  # 是否启用查询模板路由；false 则跳过模板，直接走自由 SQL（当前默认）
-  ```
+     maxRows: 200
+     allowFreeSQL: true   # 模板未命中时允许模型自由生成 SQL（阶段2）；false 则仅用模板
+     useTemplates: false  # 是否启用查询模板路由；false 则跳过模板，直接走自由 SQL（当前默认）
+   ```
 
-  （环境变量 `OLLAMA_*` / `NLQ_ALLOW_FREE_SQL` / `NLQ_USE_TEMPLATES` 可覆盖；`NLQ_ALLOW_FREE_SQL=false` 关闭自由 SQL 兜底，`NLQ_USE_TEMPLATES=false` 跳过模板直接自由 SQL）
+   （环境变量 `LLM_*` / `OLLAMA_*` / `NLQ_ALLOW_FREE_SQL` / `NLQ_USE_TEMPLATES` 可覆盖；`NLQ_ALLOW_FREE_SQL=false` 关闭自由 SQL 兜底，`NLQ_USE_TEMPLATES=false` 跳过模板直接自由 SQL）
 
 3. 重启服务后调用：
 
@@ -390,10 +444,10 @@ function MyPage() {
 - **自由 SQL 的提示词约束（规避多语句 / 幻觉表）**：本系统使用 **MySQL 5.7**，`sqlSystemPrompt` 明确规定——① 只输出**一条普通 SELECT**，禁止 CTE（`WITH`，5.7 不支持）/ 派生表（`FROM (SELECT ...) x`）/ 多语句；② 只能查真实存在的表，**没有 `sales` 表**，销售数据一律用 `orders JOIN order_items JOIN products` 统计；③ 附「Top10 销量」等 few-shot。校验侧另加 `multiStmtRe` 拦截「`) SELECT`/`)` WITH`」这类残缺多语句/CTE 写法（合法子查询不会误判）。
 - **自我修正与自检（避「多加分条件 / 查不到数据」）**：自由 SQL 的 `askFreeSQL` 是一个有上限（最多 4 次）的修正循环，依次经过：① 安全校验 `ValidateFreeSQL`（失败则把错误反馈修正）；② **合理性自检** `selfCheckSQL`——当 SQL 含日期/时间过滤（`dateFilterRe`）时，让模型复核是否多加了用户未要求的条件（如未经询问的日期范围/状态），有则去掉重试；③ 执行；④ **无数据自检** `emptySelfCheck`——若执行返回 0 行，让模型判断是否因条件过严（多余日期窗口/状态限制）导致，是则放宽重试，否则如实返回「暂无相关数据」。任意环节失败均可触发一次修正，仍失败才转通用对话兜底。提示词 `sqlSystemPrompt` 也新增第 6 条硬规则：不要添加用户未要求的过滤条件（没指定时间就别加日期条件，没限制状态就别加 status）。
 - **通用对话兜底**：当问题无法生成安全 SQL 时（模板与自由 SQL 均关闭、或自由 SQL 被安全规则拒绝 / 执行失败 / 模型判为超出范围），自动转交 AI 通用对话，直接返回模型基于自身知识的回答，而非报错提示。
-- **通用对话联网搜索（可选）**：本地 Qwen 本身无网络能力。在 `nlq` 配置中同时设置 `tavilyApiKey`（Tavily API Key）与 `webSearch: true` 后，通用对话兜底会通过 `web_search` 工具（function calling）走「工具轮 → 总结轮」两阶段：① **工具轮（最多 2 轮，传 tools）**：模型判断需要最新/外部信息（天气、汇率、新闻、官方文档等）时调用 `web_search`，由 `tavily.go` 检索并回填；即便模型首轮未主动调用工具（例如从历史对话里复述了旧答案），也会以用户问题为 query **强制兜底检索一次**，避免用过期的本地/历史数据作答。② **总结轮（必走一轮，不传 tools、以 `num_predict` 限长、temperature=0）**：基于检索资料直接给出「结论 + 含具体数值的依据」的短答，不罗列来源链接、不生成表格。`internal/nlq/ollama.go` 的 `doChat` 支持 `tool_calls` 与 `num_predict` 上限，`tavily.go` 实现 Tavily 客户端与工具定义，`service.go` 的 `chatGenericWithSearch` 编排该循环；未配置或检索异常时自动降级为纯本地知识的普通对话。环境变量 `TAVILY_API_KEY` / `NLQ_WEB_SEARCH` 可覆盖。
+- **通用对话联网搜索（可选）**：大模型本身无网络能力。在 `nlq` 配置中同时设置 `tavilyApiKey`（Tavily API Key）与 `webSearch: true` 后，通用对话兜底会通过 `web_search` 工具（function calling）走「工具轮 → 总结轮」两阶段：① **工具轮（最多 2 轮，传 tools）**：模型判断需要最新/外部信息（天气、汇率、新闻、官方文档等）时调用 `web_search`，由 `tavily.go` 检索并回填；即便模型首轮未主动调用工具（例如从历史对话里复述了旧答案），也会以用户问题为 query **强制兜底检索一次**，避免用过期的本地/历史数据作答。② **总结轮（必走一轮，不传 tools、以 `num_predict` 限长、temperature=0）**：基于检索资料直接给出「结论 + 含具体数值的依据」的短答，不罗列来源链接、不生成表格。`LLM` 接口的 `ChatWithTools`（`internal/nlq/ollama.go` 与 `openai.go` 各自实现）支持 `tool_calls` 与输出限长，`tavily.go` 实现 Tavily 客户端与工具定义，`service.go` 的 `chatGenericWithSearch` 编排该循环；未配置或检索异常时自动降级为纯本地知识的普通对话。环境变量 `TAVILY_API_KEY` / `NLQ_WEB_SEARCH` 可覆盖。
 - **关于 `-- CANNOT`**：当问题明确涉及被禁止的表（如「一共有多少**租户**」「有哪些**用户**」）或无法用单条 `SELECT` 表达时，模型会输出 `-- CANNOT`，系统返回友好提示**而非报错**。这是刻意的安全边界——`users`/`tenants` 等身份/管理表一律不可经 NLQ 查询，避免跨租户泄漏。普通业务问题（销售/库存/采购/商品/客户/供应商/仓库）应正常生成 SQL，若频繁误判为 CANNOT，可调优 `sqlSystemPrompt` 的 few-shot 示例。
 - 新增模板：在 `internal/nlq/templates.go` 的 `templates` 中追加，**SQL 必须带 `tenant_id = ?`**。
-- **运行日志（追踪用）**：所有 AI 调用统一经 `pkg/logger` 打印结构化日志，便于排查。① **每次请求大模型都会打印入参与出参**——`OllamaClient.Chat` / `doChat` 在调用前打印 `[AI:<环节>] 请求大模型 model/temp/history条数/user/system`（user/system 过长会被截断），调用后打印 `[AI:<环节>] 大模型返回 耗时/content`（失败则打印错误与状态码）；其第一个 `tag` 参数标明环节：`genSQL`（生成SQL）/ `correctSQL`（修正SQL）/ `chooseTemplate`（模板路由）/ `summarize`（汇总）/ `selfCheck`（合理性自检）/ `emptyCheck`（无数据自检）/ `generic`（通用对话）/ `genericSearch`（联网工具轮）/ `genericAnswer`（联网总结轮）。联网兜底路径经 `doChat` 调用，同样使用该 `[AI:<tag>]` 前缀。② 关键流程节点（handler 入口/出口、路由决策、模板命中、自由SQL 每次尝试与校验/执行结果、合理性自检与无数据自检结论、转通用对话兜底等）均在 `internal/nlq/*` 中打了 `Info/Warn/Error` 日志。
+- **运行日志（追踪用）**：所有 AI 调用统一经 `pkg/logger` 打印结构化日志，便于排查。① **每次请求大模型都会打印入参与出参**——`Chat` / `ChatWithTools`（Ollama 与 OpenAI 兼容实现均有）在调用前打印 `[AI:<环节>] 请求大模型 model/temp/history条数/user/system`（user/system 过长会被截断），调用后打印 `[AI:<环节>] 大模型返回 耗时/content`（失败则打印错误与状态码）；其第一个 `tag` 参数标明环节：`genSQL`（生成SQL）/ `correctSQL`（修正SQL）/ `chooseTemplate`（模板路由）/ `summarize`（汇总）/ `selfCheck`（合理性自检）/ `emptyCheck`（无数据自检）/ `generic`（通用对话）/ `genericSearch`（联网工具轮）/ `genericAnswer`（联网总结轮）。联网兜底路径经 `ChatWithTools` 调用，同样使用该 `[AI:<tag>]` 前缀。② 关键流程节点（handler 入口/出口、路由决策、模板命中、自由SQL 每次尝试与校验/执行结果、合理性自检与无数据自检结论、转通用对话兜底等）均在 `internal/nlq/*` 中打了 `Info/Warn/Error` 日志。
 
 ## 配置说明
 

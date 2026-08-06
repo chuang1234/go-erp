@@ -29,12 +29,12 @@ func NewTavilyClient(apiKey string) *TavilyClient {
 }
 
 type tavilyRequest struct {
-	ApiKey      string `json:"api_key"`
-	Query       string `json:"query"`
-	Topic       string `json:"topic,omitempty"`
-	SearchDepth string `json:"search_depth,omitempty"`
-	MaxResults  int    `json:"max_results,omitempty"`
-	IncludeAnswer bool `json:"include_answer,omitempty"`
+	ApiKey        string `json:"api_key"`
+	Query         string `json:"query"`
+	Topic         string `json:"topic,omitempty"`
+	SearchDepth   string `json:"search_depth,omitempty"`
+	MaxResults    int    `json:"max_results,omitempty"`
+	IncludeAnswer bool   `json:"include_answer,omitempty"`
 }
 
 type tavilyResponse struct {
@@ -59,11 +59,11 @@ func (t *TavilyClient) Search(ctx context.Context, query string, maxResults int)
 	}
 
 	reqBody := tavilyRequest{
-		ApiKey:       t.apiKey,
-		Query:        query,
-		Topic:        "general",
-		SearchDepth:  "advanced",
-		MaxResults:   maxResults,
+		ApiKey:        t.apiKey,
+		Query:         query,
+		Topic:         "general",
+		SearchDepth:   "advanced",
+		MaxResults:    maxResults,
 		IncludeAnswer: true,
 	}
 	payload, err := json.Marshal(reqBody)
@@ -120,11 +120,11 @@ func formatTavily(out tavilyResponse) string {
 	return b.String()
 }
 
-// webSearchTool 定义暴露给 Ollama 的 web_search 工具（function calling）。
-func webSearchTool() ollamaTool {
-	return ollamaTool{
+// webSearchTool 定义暴露给大模型的 web_search 工具（function calling）。
+func webSearchTool() Tool {
+	return Tool{
 		Type: "function",
-		Function: ollamaFunction{
+		Function: ToolFunction{
 			Name:        "web_search",
 			Description: "使用互联网搜索引擎（Tavily）检索实时或外部信息（如最新新闻、汇率、天气、官方文档等）。当用户的问题需要最新/实时数据，或涉及你不确定的外部信息时调用。每次传入一个简洁明确的搜索关键词；查询实时类信息（例如天气、行情、赛事）时务必加上「今日 / 实时 / 当前 / latest」等限定词，避免搜到过时页面。",
 			Parameters: map[string]interface{}{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -15,24 +16,23 @@ import (
 
 // Service 智能问数编排服务。
 type Service struct {
-	ollama        *OllamaClient
+	llm           LLM           // 统一大模型客户端（本地 Ollama 或云端 OpenAI 兼容）；为 nil 时 Ask 返回友好错误
 	tavily        *TavilyClient // 联网搜索客户端（未配置 Tavily key 时为 nil）
 	db            *gorm.DB
 	cfg           config.NLQConfig
-	ollamaEnabled bool
 	mysqlVersion  string    // 探测缓存的底层 MySQL 版本串
-	modernSQLFlag bool       // 是否 >= 8.0（支持 CTE 与 JSON 箭头）
-	detectOnce    sync.Once  // 保证只探测一次 VERSION()
+	modernSQLFlag bool      // 是否 >= 8.0（支持 CTE 与 JSON 箭头）
+	detectOnce    sync.Once // 保证只探测一次 VERSION()
 }
 
-// NewService 构造 Service。ollama 为 nil 或 ollamaEnabled=false 时，Ask 会返回友好错误。
+// NewService 构造 Service。llm 为 nil 时，Ask 会返回友好错误。
 // 当配置同时开启 webSearch 且配置了 tavilyApiKey 时，启用联网搜索（通用对话可联网检索）。
-func NewService(ollama *OllamaClient, db *gorm.DB, cfg config.NLQConfig, ollamaEnabled bool) *Service {
+func NewService(llm LLM, db *gorm.DB, cfg config.NLQConfig) *Service {
 	var tav *TavilyClient
 	if cfg.WebSearch && cfg.TavilyAPIKey != "" {
 		tav = NewTavilyClient(cfg.TavilyAPIKey)
 	}
-	return &Service{ollama: ollama, tavily: tav, db: db, cfg: cfg, ollamaEnabled: ollamaEnabled}
+	return &Service{llm: llm, tavily: tav, db: db, cfg: cfg}
 }
 
 // AskRequest 问数请求。
@@ -50,18 +50,77 @@ type ChatTurn struct {
 // maxContextTurns 送入模型的上下文轮数上限（超出只保留最近的部分）。
 const maxContextTurns = 20
 
+// unknownColRe 匹配 MySQL 执行报错 "Unknown column 'x.y'"（x 为表/别名，y 为列名）。
+var unknownColRe = regexp.MustCompile(`Unknown column '([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)'`)
+
+// aliasTableMap 从 SQL 中解析出「别名 → 基表」映射，用于把执行报错里提到的别名反查到真实表。
+// 形如 "FROM inventory_histories ih" / "JOIN products p ON ..." 都会记录 ih→inventory_histories、p→products；
+// 无别名的 "FROM inventory_histories" 则记为 inventory_histories→inventory_histories。
+// 注意：CTE（WITH ... AS）与派生表别名不在本映射内（它们没有真实的 INFORMATION_SCHEMA 列）。
+func aliasTableMap(sql string) map[string]string {
+	m := map[string]string{}
+	re := regexp.MustCompile(`(?i)(?:FROM|JOIN)\s+` + "`" + `?([a-zA-Z_][a-zA-Z0-9_]*)` + "`" + `?(?:\s+(?:AS\s+)?([a-zA-Z_][a-zA-Z0-9_]*))?`)
+	for _, mm := range re.FindAllStringSubmatch(sql, -1) {
+		table := strings.ToLower(mm[1])
+		if mm[2] != "" {
+			m[strings.ToLower(mm[2])] = table
+		}
+		m[table] = table
+	}
+	return m
+}
+
+// realColumnsOf 查询某张真实表的列名（来自 INFORMATION_SCHEMA），用于在执行报错时把真实列清单
+// 喂给模型修正，避免模型「猜列名」（这是高频幻觉点：如把 change_qty 写成 quantity_change / quantity）。
+func (s *Service) realColumnsOf(ctx context.Context, table string) ([]string, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("无数据库连接，无法查询列信息")
+	}
+	type colRow struct {
+		ColumnName string `gorm:"column:COLUMN_NAME"`
+	}
+	var rows []colRow
+	// TABLE_SCHEMA = DATABASE() 限定为当前连接库，避免同名表跨库误匹配。
+	if err := s.db.WithContext(ctx).Raw(
+		"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
+		table).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	cols := make([]string, 0, len(rows))
+	for _, r := range rows {
+		cols = append(cols, r.ColumnName)
+	}
+	return cols, nil
+}
+
+// enrichExecError 在执行失败时，尝试把「Unknown column 'x.y'」反查为「表 x 的真实列清单」并补充到错误信息，
+// 让 correctSQL 拿到精确线索（列名到底该怎么写），从而在重试时修正而非继续猜错。其它错误原样返回。
+func (s *Service) enrichExecError(ctx context.Context, sql string, derr error) error {
+	msg := derr.Error()
+	if m := unknownColRe.FindStringSubmatch(msg); m != nil {
+		alias, col := m[1], m[2]
+		if table, ok := aliasTableMap(sql)[strings.ToLower(alias)]; ok && table != "" {
+			if cols, e := s.realColumnsOf(ctx, table); e == nil && len(cols) > 0 {
+				return fmt.Errorf("SQL 执行失败（%s）；列 %s.%s 不存在；表 %s 的真实列包括：%s；请改用其中真实存在的列名（不要臆造列名）",
+					msg, alias, col, table, strings.Join(cols, ", "))
+			}
+		}
+	}
+	return fmt.Errorf("SQL 执行失败（%s）；请检查：是否引用了未 JOIN 的表别名（如写出 u.name 却没 JOIN users）、列名是否拼写正确、JSON 列提取语法是否正确，然后重新生成一条可执行的 SQL", derr)
+}
+
 // turnsToMessages 把历史对话转成 Ollama 消息格式并截断到最近 maxContextTurns 轮。
-func turnsToMessages(history []ChatTurn) []ollamaMessage {
+func turnsToMessages(history []ChatTurn) []Message {
 	if len(history) > maxContextTurns {
 		history = history[len(history)-maxContextTurns:]
 	}
-	msgs := make([]ollamaMessage, 0, len(history))
+	msgs := make([]Message, 0, len(history))
 	for _, h := range history {
 		role := h.Role
 		if role != "user" && role != "assistant" {
 			role = "user"
 		}
-		msgs = append(msgs, ollamaMessage{Role: role, Content: strings.TrimSpace(h.Content)})
+		msgs = append(msgs, Message{Role: role, Content: strings.TrimSpace(h.Content)})
 	}
 	return msgs
 }
@@ -84,8 +143,8 @@ func (s *Service) Ask(ctx context.Context, tenantID int64, question string, hist
 	if s.db == nil {
 		return nil, fmt.Errorf("当前为内存模式，不支持智能问数（需配置真实数据库）")
 	}
-	if !s.ollamaEnabled || s.ollama == nil {
-		return nil, fmt.Errorf("Ollama 未启用（请在配置中开启 ollama.enabled 并启动 Ollama 服务）")
+	if s.llm == nil {
+		return nil, fmt.Errorf("大模型未启用（请在配置中开启 llm 或 ollama，并启动对应服务）")
 	}
 
 	// 路由：根据开关决定是「先模板后自由 SQL」还是「直接自由 SQL」
@@ -218,7 +277,8 @@ func (s *Service) askFreeSQL(ctx context.Context, tenantID int64, question strin
 			// 执行失败通常是字段名/表别名未正确 JOIN 等语法问题，而非「问题不可查」；
 			// 把错误反馈给模型修正后重试（correctSQL 会拿到此错误），最多 freeSQLMaxAttempts 次，
 			// 避免一次执行错误就退化到通用对话兜底（那样只会返回无意义的话术）。
-			lastErr = fmt.Errorf("SQL 执行失败（%v）；请检查：是否引用了未 JOIN 的表别名（如写出 u.name 却没 JOIN users）、列名是否拼写正确、JSON 列提取语法是否正确，然后重新生成一条可执行的 SQL", derr)
+			// Unknown column 'x.y' 类错误会附带「表 x 的真实列清单」，帮助模型精确修正而非继续猜错列名。
+			lastErr = s.enrichExecError(ctx, genSQL, derr)
 			continue
 		}
 		if len(rows) == 0 {
@@ -276,7 +336,7 @@ func (s *Service) buildEmptyFreeResult(ctx context.Context, tenantID int64, ques
 // 返回 (flag, err)：flag 非空表示模型指出有多余条件（flag 为中文说明）；err 非空表示复核调用失败（上层忽略，视为通过）。
 func (s *Service) selfCheckSQL(ctx context.Context, question, sql string, history []ChatTurn) (string, error) {
 	prompt := fmt.Sprintf("你是 SQL 复核员。用户的问题是：%q\n\n准备执行的 SQL：\n%s\n\n请只判断：这条 SQL 是否包含了用户问题中【并没有要求】的过滤条件（例如：未经询问的日期范围、时间段、状态限制、特定客户/地区等）。\n只回复两种情况之一，不要输出 SQL：\n- 若所有条件都是问题明确或隐含要求的，回复：OK\n- 若有多余条件，回复：REMOVE: 一句中文说明哪些条件多余、应去掉", question, sql)
-	raw, err := s.ollama.Chat(ctx, "selfCheck", "", turnsToMessages(history), prompt, 0)
+	raw, err := s.llm.Chat(ctx, "selfCheck", "", turnsToMessages(history), prompt, 0)
 	if err != nil {
 		return "", err
 	}
@@ -294,7 +354,7 @@ func (s *Service) selfCheckSQL(ctx context.Context, question, sql string, histor
 // 返回 (loosen, reason, err)：loosen=true 表示应放宽/去掉多余条件重试；err 非空表示调用失败（上层忽略，视为确实无数据）。
 func (s *Service) emptySelfCheck(ctx context.Context, question, sql string, history []ChatTurn) (bool, string, error) {
 	prompt := fmt.Sprintf("用户问题是：%q\n\nSQL：\n%s\n\n该 SQL 执行后返回了 0 行（无数据）。请判断：是否因为 SQL 中包含了用户【并未要求】的过严过滤条件（如多余的日期范围、状态限制、时间窗口等）才导致无结果？\n只回复两种情况之一：\n- 若去掉多余条件后很可能查到数据，回复：LOOSEN: 一句中文说明应去掉哪些条件\n- 若条件都是用户要求的、本身就是无数据，回复：NODATA", question, sql)
-	raw, err := s.ollama.Chat(ctx, "emptyCheck", "", turnsToMessages(history), prompt, 0)
+	raw, err := s.llm.Chat(ctx, "emptyCheck", "", turnsToMessages(history), prompt, 0)
 	if err != nil {
 		return false, "", err
 	}
@@ -316,7 +376,7 @@ type templateChoice struct {
 
 func (s *Service) chooseTemplate(ctx context.Context, question string) (*templateChoice, error) {
 	system := fmt.Sprintf(chooseSystemPrompt, catalogText())
-	raw, err := s.ollama.Chat(ctx, "chooseTemplate", system, nil, question, 0.1)
+	raw, err := s.llm.Chat(ctx, "chooseTemplate", system, nil, question, 0.1)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +391,7 @@ func (s *Service) chooseTemplate(ctx context.Context, question string) (*templat
 func (s *Service) summarize(ctx context.Context, question string, tpl QueryTemplate, rows []map[string]interface{}, history []ChatTurn) (string, error) {
 	table := buildResultTable(rows, 50)
 	prompt := fmt.Sprintf(summarizeSystemPrompt, question, table)
-	answer, err := s.ollama.Chat(ctx, "summarize", "", turnsToMessages(history), prompt, 0.3)
+	answer, err := s.llm.Chat(ctx, "summarize", "", turnsToMessages(history), prompt, 0.3)
 	if err != nil {
 		return "", err
 	}
@@ -432,7 +492,7 @@ func (s *Service) fallbackToGeneric(ctx context.Context, question, fallbackMsg s
 //   - 「工具轮」（最多 maxToolRounds 次）传 tools，允许模型多次调用 web_search 拿到更全的资料；
 //   - 「总结轮」（紧跟工具轮之后，强制一轮）不传 tools，确保模型基于已收集到的资料【直接、简洁】地给出最终答案，
 //     避免模型在多轮工具循环中反复描述工具返回的原始数据。
-//   history 提供多轮上下文。
+//     history 提供多轮上下文。
 func (s *Service) chatGenericWithSearch(ctx context.Context, question string, history []ChatTurn) (string, error) {
 	if s.tavily == nil {
 		return s.chatGeneric(ctx, question, history)
@@ -440,7 +500,7 @@ func (s *Service) chatGenericWithSearch(ctx context.Context, question string, hi
 
 	tool := webSearchTool()
 	running := turnsToMessages(history)
-	running = append(running, ollamaMessage{Role: "user", Content: question})
+	running = append(running, Message{Role: "user", Content: question})
 
 	// toolResultsText 累积工具检索结果的纯文本，用于总结轮构造干净上下文（不含模型自生成的描述、不含历史长文）。
 	var toolResultsText strings.Builder
@@ -449,7 +509,7 @@ func (s *Service) chatGenericWithSearch(ctx context.Context, question string, hi
 	searched := false
 	for round := 0; round < maxToolRounds; round++ {
 		logger.Info("[AI] 联网对话(工具轮) 第 %d/%d 轮", round+1, maxToolRounds)
-		assistantMsg, err := s.ollama.doChat(ctx, "genericSearch", genericSystemPrompt, running, 0.7, []ollamaTool{tool}, 0)
+		assistantMsg, err := s.llm.ChatWithTools(ctx, "genericSearch", genericSystemPrompt, running, 0.7, []Tool{tool}, 0)
 		if err != nil {
 			logger.Error("[AI] 联网对话(工具轮)调用失败: %v", err)
 			return s.chatGeneric(ctx, question, history)
@@ -481,17 +541,17 @@ func (s *Service) chatGenericWithSearch(ctx context.Context, question string, hi
 		}
 
 		// 回显 assistant 的工具调用，并追加工具检索结果（assistant(tool_calls) 必须位于 tool 结果之前）
-		echo := make([]ollamaToolCall, 0, len(calls))
-		toolResults := make([]ollamaMessage, 0, len(calls))
+		echo := make([]ToolCall, 0, len(calls))
+		toolResults := make([]Message, 0, len(calls))
 		for i, tc := range calls {
 			id := tc.ID
 			if id == "" {
 				id = fmt.Sprintf("call_%d", i)
 			}
-			echo = append(echo, ollamaToolCall{
+			echo = append(echo, ToolCall{
 				ID:       id,
 				Type:     "function",
-				Function: ollamaToolCallFunction{Name: tc.Function.Name, Arguments: tc.Function.Arguments},
+				Function: ToolCallFunction{Name: tc.Function.Name, Arguments: tc.Function.Arguments},
 			})
 			if tc.Function.Name == "web_search" {
 				q, _ := tc.Function.Arguments["query"].(string)
@@ -500,14 +560,15 @@ func (s *Service) chatGenericWithSearch(ctx context.Context, question string, hi
 					snippet = fmt.Sprintf("[联网检索失败: %v]", serr)
 					logger.Warn("[AI] Tavily 检索失败: %v", serr)
 				}
-				toolResults = append(toolResults, ollamaMessage{Role: "tool", ToolCallID: id, Content: snippet})
+				// Name 供 OpenAI 兼容协议使用（部分实现要求 tool 消息带函数名）；Ollama 会忽略该字段。
+				toolResults = append(toolResults, Message{Role: "tool", ToolCallID: id, Name: tc.Function.Name, Content: snippet})
 				if toolResultsText.Len() > 0 {
 					toolResultsText.WriteString("\n")
 				}
 				toolResultsText.WriteString(snippet)
 			}
 		}
-		running = append(running, ollamaMessage{Role: "assistant", Content: assistantMsg.Content, ToolCalls: echo})
+		running = append(running, Message{Role: "assistant", Content: assistantMsg.Content, ToolCalls: echo})
 		running = append(running, toolResults...)
 		searched = true
 		// 关键优化：执行完工具后【不再让模型在工具轮里生成冗长描述】，直接进入总结轮，
@@ -522,12 +583,16 @@ func (s *Service) chatGenericWithSearch(ctx context.Context, question string, hi
 		summaryUser := fmt.Sprintf(
 			"以下是联网检索（Tavily）获取的资料，仅作事实依据：\n\n%s\n\n用户问题：%s\n\n请严格按下面格式输出（不要多写任何字，严禁标题/列表/表格/分点/来源链接，不要展开多日预报）：\n结论：<一句话明确结论，例如「今天南京不适合洗车」>\n依据：<紧跟 1~2 句含具体数值的关键事实，至少给出两项（气温 / 降水 / 风力）>",
 			toolResultsText.String(), question)
-		summaryMsgs := []ollamaMessage{{Role: "user", Content: summaryUser}}
+		summaryMsgs := []Message{{Role: "user", Content: summaryUser}}
 		logger.Info("[AI] 联网对话(总结轮) 不传 tools，强制直接作答，限长输出")
-		finalMsg, err := s.ollama.doChat(ctx, "genericAnswer", genericSystemSummary, summaryMsgs, 0.0, nil, 300)
+		finalMsg, err := s.llm.ChatWithTools(ctx, "genericAnswer", genericSystemSummary, summaryMsgs, 0.0, nil, 300)
 		if err != nil {
 			logger.Error("[AI] 联网对话(总结轮)调用失败: %v", err)
 			// 降级：用纯本地知识回答（不带联网）
+			return s.chatGeneric(ctx, question, history)
+		}
+		if strings.TrimSpace(finalMsg.Content) == "" {
+			logger.Warn("[AI] 联网对话(总结轮)模型返回空内容，降级为纯本地知识回答")
 			return s.chatGeneric(ctx, question, history)
 		}
 		return finalMsg.Content, nil
@@ -539,7 +604,7 @@ func (s *Service) chatGenericWithSearch(ctx context.Context, question string, hi
 
 // chatGeneric 通用 AI 对话（纯本地知识，不联网）。history 提供多轮上下文。
 func (s *Service) chatGeneric(ctx context.Context, question string, history []ChatTurn) (string, error) {
-	answer, err := s.ollama.Chat(ctx, "generic", genericSystemPrompt, turnsToMessages(history), question, 0.7)
+	answer, err := s.llm.Chat(ctx, "generic", genericSystemPrompt, turnsToMessages(history), question, 0.7)
 	if err != nil {
 		logger.Error("[AI] 通用对话调用失败: %v", err)
 	}

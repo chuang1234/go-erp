@@ -280,7 +280,7 @@ WHERE p.tenant_id = __TID__ AND p.category_id NOT IN (SELECT id FROM book_cats)`
 
 // GenerateSQL 让模型根据表模型生成 SQL（温度 0 以求稳定）。history 提供多轮上下文。
 func (s *Service) GenerateSQL(ctx context.Context, question string, history []ChatTurn) (string, error) {
-	raw, err := s.ollama.Chat(ctx, "genSQL", s.sqlSystemPrompt(), turnsToMessages(history), question, 0)
+	raw, err := s.llm.Chat(ctx, "genSQL", s.sqlSystemPrompt(), turnsToMessages(history), question, 0)
 	if err != nil {
 		return "", err
 	}
@@ -299,8 +299,8 @@ func (s *Service) correctSQL(ctx context.Context, question, badSQL, errMsg strin
 	}
 	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验或执行失败，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（%s；%s；只能使用真实表 products, customers, suppliers, warehouses, categories, inventories, inventory_histories, inventory_transfers, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。\n常见错误自查：若报错包含 Unknown column 'x.y' 或 Unknown table，说明 x 这个别名/表没有被声明——请补上对应的 JOIN（如要取操作员姓名须 LEFT JOIN users u ... 再用 u.name），或改用已声明的别名/快照列（如 orders 用 customer_name，不要用 operator_name）；检查所有「别名.列」都已在 FROM/JOIN 中声明。",
 		question, errMsg, badSQL, cteHint, jsonHint)
-	msgs := append(turnsToMessages(history), ollamaMessage{Role: "assistant", Content: badSQL})
-	raw, err := s.ollama.Chat(ctx, "correctSQL", s.sqlSystemPrompt(), msgs, correction, 0)
+	msgs := append(turnsToMessages(history), Message{Role: "assistant", Content: badSQL})
+	raw, err := s.llm.Chat(ctx, "correctSQL", s.sqlSystemPrompt(), msgs, correction, 0)
 	if err != nil {
 		return "", err
 	}
