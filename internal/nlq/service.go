@@ -583,19 +583,20 @@ func (s *Service) chatGenericWithSearch(ctx context.Context, question string, hi
 		summaryUser := fmt.Sprintf(
 			"以下是联网检索（Tavily）获取的资料，仅作事实依据：\n\n%s\n\n用户问题：%s\n\n请严格按下面格式输出（不要多写任何字，严禁标题/列表/表格/分点/来源链接，不要展开多日预报）：\n结论：<一句话明确结论，例如「今天南京不适合洗车」>\n依据：<紧跟 1~2 句含具体数值的关键事实，至少给出两项（气温 / 降水 / 风力）>",
 			toolResultsText.String(), question)
-		summaryMsgs := []Message{{Role: "user", Content: summaryUser}}
-		logger.Info("[AI] 联网对话(总结轮) 不传 tools，强制直接作答，限长输出")
-		finalMsg, err := s.llm.ChatWithTools(ctx, "genericAnswer", genericSystemSummary, summaryMsgs, 0.0, nil, 300)
+		// 总结轮不传工具，必须走 Chat 纯文本路径（与 genSQL/selfCheck/summarize 一致，已验证对 DeepSeek 稳定返回 content）。
+		// 此前用 ChatWithTools(..., nil, 300) 在空工具下对 DeepSeek V4-Flash 偶发空返回（无 tool_choice 仍走另一条序列化路径 + 带 max_tokens），故此处改用 Chat。
+		logger.Info("[AI] 联网对话(总结轮) 走 Chat 纯文本路径，强制直接作答（不传 tools）")
+		finalAnswer, err := s.llm.Chat(ctx, "genericAnswer", genericSystemSummary, nil, summaryUser, 0.0)
 		if err != nil {
 			logger.Error("[AI] 联网对话(总结轮)调用失败: %v", err)
 			// 降级：用纯本地知识回答（不带联网）
 			return s.chatGeneric(ctx, question, history)
 		}
-		if strings.TrimSpace(finalMsg.Content) == "" {
+		if strings.TrimSpace(finalAnswer) == "" {
 			logger.Warn("[AI] 联网对话(总结轮)模型返回空内容，降级为纯本地知识回答")
 			return s.chatGeneric(ctx, question, history)
 		}
-		return finalMsg.Content, nil
+		return finalAnswer, nil
 	}
 
 	// searched=false 且首轮未返回（理论上不会到达，仅作兜底）
