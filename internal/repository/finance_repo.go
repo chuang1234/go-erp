@@ -41,7 +41,7 @@ func (r *receivableRepo) GetByID(c *gin.Context, id int64) (*model.Receivable, e
 }
 
 func (r *receivableRepo) Update(c *gin.Context, rec *model.Receivable) error {
-	return r.db.WithContext(c).Model(rec).Updates(rec).Error
+	return r.db.WithContext(c).Model(rec).Select("*").Updates(rec).Error
 }
 
 func (r *receivableRepo) Delete(c *gin.Context, id int64) error {
@@ -109,7 +109,7 @@ func (r *payableRepo) GetByID(c *gin.Context, id int64) (*model.Payable, error) 
 }
 
 func (r *payableRepo) Update(c *gin.Context, p *model.Payable) error {
-	return r.db.WithContext(c).Model(p).Updates(p).Error
+	return r.db.WithContext(c).Model(p).Select("*").Updates(p).Error
 }
 
 func (r *payableRepo) Delete(c *gin.Context, id int64) error {

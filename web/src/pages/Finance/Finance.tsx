@@ -205,11 +205,19 @@ export default function Finance() {
       width: 220,
       render: (_, r) => (
         <Space size="small">
-          <Button type="link" size="small" icon={<CheckOutlined />} disabled={r.outstanding <= 0} onClick={() => setReceiptModal({ open: true, rec: r })}>
+          <Button type="link" size="small" icon={<CheckOutlined />} disabled={r.outstanding <= 0 || r.status === 'paid'} onClick={() => setReceiptModal({ open: true, rec: r })}>
             {t('finance.recordReceipt')}
           </Button>
-          <Popconfirm title={t('finance.confirmMarkPaid')} onConfirm={async () => { await markReceivablePaid(r.id); loadRecv() }}>
-            <Button type="link" size="small" disabled={r.outstanding <= 0}>{t('finance.markPaid')}</Button>
+          <Popconfirm title={t('finance.confirmMarkPaid')} onConfirm={async () => {
+            try {
+              await markReceivablePaid(r.id)
+              message.success(t('finance.markPaid') + ' - ' + t('common.success'))
+              loadRecv()
+            } catch (e: unknown) {
+              if (e instanceof Error) message.error(e.message)
+            }
+          }}>
+            <Button type="link" size="small" disabled={r.outstanding <= 0 || r.status === 'paid'}>{t('finance.markPaid')}</Button>
           </Popconfirm>
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openRecvEdit(r)}>{t('common.edit')}</Button>
           <Popconfirm title={t('common.confirmDelete')} onConfirm={async () => { await deleteReceivable(r.id); loadRecv() }}>
@@ -325,11 +333,19 @@ export default function Finance() {
       width: 220,
       render: (_, p) => (
         <Space size="small">
-          <Button type="link" size="small" icon={<CheckOutlined />} disabled={p.outstanding <= 0} onClick={() => setPaymentModal({ open: true, p })}>
+          <Button type="link" size="small" icon={<CheckOutlined />} disabled={p.outstanding <= 0 || p.status === 'paid'} onClick={() => setPaymentModal({ open: true, p })}>
             {t('finance.recordPayment')}
           </Button>
-          <Popconfirm title={t('finance.confirmMarkPaid')} onConfirm={async () => { await markPayablePaid(p.id); loadPay() }}>
-            <Button type="link" size="small" disabled={p.outstanding <= 0}>{t('finance.markPaid')}</Button>
+          <Popconfirm title={t('finance.confirmMarkPaid')} onConfirm={async () => {
+            try {
+              await markPayablePaid(p.id)
+              message.success(t('finance.markPaid') + ' - ' + t('common.success'))
+              loadPay()
+            } catch (e: unknown) {
+              if (e instanceof Error) message.error(e.message)
+            }
+          }}>
+            <Button type="link" size="small" disabled={p.outstanding <= 0 || p.status === 'paid'}>{t('finance.markPaid')}</Button>
           </Popconfirm>
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openPayEdit(p)}>{t('common.edit')}</Button>
           <Popconfirm title={t('common.confirmDelete')} onConfirm={async () => { await deletePayable(p.id); loadPay() }}>

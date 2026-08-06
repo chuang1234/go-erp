@@ -152,7 +152,7 @@ func (s *FinanceService) RecordReceipt(c *gin.Context, receivableID int64, req *
 	if rec == nil {
 		return nil, errors.New("应收账款不存在")
 	}
-	if rec.Outstanding <= model.FinanceAmountEpsilon() {
+	if rec.Outstanding <= model.FinanceAmountEpsilon() || rec.Status == model.FinanceStatusPaid {
 		return nil, errors.New("该应收已结清，无需再收款")
 	}
 	if req.Amount <= 0 {
@@ -219,6 +219,9 @@ func (s *FinanceService) MarkReceivablePaid(c *gin.Context, receivableID int64) 
 	}
 	if rec == nil {
 		return nil, errors.New("应收账款不存在")
+	}
+	if rec.Status == model.FinanceStatusPaid || rec.Outstanding <= model.FinanceAmountEpsilon() {
+		return nil, errors.New("该应收已结清，无需重复标记")
 	}
 	rec.PaidAmount = rec.Amount
 	rec.Outstanding = 0
@@ -338,7 +341,7 @@ func (s *FinanceService) RecordPayment(c *gin.Context, payableID int64, req *mod
 	if p == nil {
 		return nil, errors.New("应付账款不存在")
 	}
-	if p.Outstanding <= model.FinanceAmountEpsilon() {
+	if p.Outstanding <= model.FinanceAmountEpsilon() || p.Status == model.FinanceStatusPaid {
 		return nil, errors.New("该应付已结清，无需再付款")
 	}
 	if req.Amount <= 0 {
@@ -405,6 +408,9 @@ func (s *FinanceService) MarkPayablePaid(c *gin.Context, payableID int64) (*mode
 	}
 	if p == nil {
 		return nil, errors.New("应付账款不存在")
+	}
+	if p.Status == model.FinanceStatusPaid || p.Outstanding <= model.FinanceAmountEpsilon() {
+		return nil, errors.New("该应付已结清，无需重复标记")
 	}
 	p.PaidAmount = p.Amount
 	p.Outstanding = 0

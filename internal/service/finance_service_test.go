@@ -135,6 +135,79 @@ func TestSyncReceivablesFromOrders(t *testing.T) {
 	}
 }
 
+// TestMarkReceivablePaidIdempotent 验证：MarkPaid 会正确清零 outstanding；重复 MarkPaid 或 MarkPaid 后再收款均被拒绝。
+func TestMarkReceivablePaidIdempotent(t *testing.T) {
+	db := setupFinanceDB(t)
+	db.Create(&model.Customer{ID: 4, TenantID: 11, Name: "客户丁", Status: 1})
+	svc := newFinanceSvc(db)
+	c := testCtx(11, 1)
+
+	rec, err := svc.CreateReceivable(c, &model.CreateReceivableRequest{CustomerID: 4, Amount: 400})
+	if err != nil {
+		t.Fatalf("CreateReceivable: %v", err)
+	}
+
+	// MarkPaid 后应余额清零、状态 paid
+	marked, err := svc.MarkReceivablePaid(c, rec.ID)
+	if err != nil {
+		t.Fatalf("MarkReceivablePaid: %v", err)
+	}
+	if marked.PaidAmount != 400 || marked.Outstanding != 0 || marked.Status != model.FinanceStatusPaid {
+		t.Fatalf("MarkPaid 后状态错误: paid=%v out=%v status=%v", marked.PaidAmount, marked.Outstanding, marked.Status)
+	}
+
+	// 从数据库重新读取，确认 outstanding 真的落库为 0（此前 bug：Updates 跳过零值）
+	got, _ := svc.GetReceivable(c, rec.ID)
+	if got.Outstanding != 0 || got.Status != model.FinanceStatusPaid {
+		t.Fatalf("MarkPaid 落库错误: out=%v status=%v", got.Outstanding, got.Status)
+	}
+
+	// 重复 MarkPaid 应被拒绝
+	if _, err := svc.MarkReceivablePaid(c, rec.ID); err == nil {
+		t.Fatalf("重复 MarkPaid 未被拒绝")
+	}
+
+	// MarkPaid 后再收款应被拒绝，且 paidAmount 不会重复累加
+	if _, err := svc.RecordReceipt(c, rec.ID, &model.RecordReceiptRequest{Amount: 1}); err == nil {
+		t.Fatalf("MarkPaid 后仍允许收款")
+	}
+	got, _ = svc.GetReceivable(c, rec.ID)
+	if got.PaidAmount != 400 {
+		t.Fatalf("MarkPaid 后 paidAmount 被异常修改: %v", got.PaidAmount)
+	}
+}
+
+// TestUpdateReceivableZeroOutstanding 验证：修改应收金额使其刚好结清时，Outstanding=0 能正确落库。
+func TestUpdateReceivableZeroOutstanding(t *testing.T) {
+	db := setupFinanceDB(t)
+	db.Create(&model.Customer{ID: 5, TenantID: 11, Name: "客户戊", Status: 1})
+	svc := newFinanceSvc(db)
+	c := testCtx(11, 1)
+
+	rec, err := svc.CreateReceivable(c, &model.CreateReceivableRequest{CustomerID: 5, Amount: 1000})
+	if err != nil {
+		t.Fatalf("CreateReceivable: %v", err)
+	}
+	// 部分收款 600
+	if _, err := svc.RecordReceipt(c, rec.ID, &model.RecordReceiptRequest{Amount: 600}); err != nil {
+		t.Fatalf("RecordReceipt: %v", err)
+	}
+
+	// 修改金额从 1000 到 600，Outstanding 重算为 0（零值必须落库）
+	newAmt := 600.0
+	updated, err := svc.UpdateReceivable(c, rec.ID, &model.UpdateReceivableRequest{Amount: &newAmt})
+	if err != nil {
+		t.Fatalf("UpdateReceivable: %v", err)
+	}
+	if updated.Outstanding != 0 || updated.Status != model.FinanceStatusPaid {
+		t.Fatalf("更新后状态错误: out=%v status=%v", updated.Outstanding, updated.Status)
+	}
+	got, _ := svc.GetReceivable(c, rec.ID)
+	if got.Outstanding != 0 {
+		t.Fatalf("更新后 outstanding 未落库为 0: %v", got.Outstanding)
+	}
+}
+
 // TestPayablePaymentFlow 验证：应付创建与付款冲销。
 func TestPayablePaymentFlow(t *testing.T) {
 	db := setupFinanceDB(t)
