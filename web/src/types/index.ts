@@ -123,7 +123,7 @@ export interface Category {
   name: string
   parentId: number
   sort: number
-  status: number // 1:启用 0:停用
+  status: string // enabled | disabled（字符串枚举，避免零值陷阱）
   createdAt: string
   updatedAt: string
 }
@@ -132,14 +132,14 @@ export interface CreateCategoryRequest {
   name: string
   parentId?: number
   sort?: number
-  status?: number
+  status?: string
 }
 
 export interface UpdateCategoryRequest {
   name?: string
   parentId?: number
   sort?: number
-  status?: number
+  status?: string
 }
 
 // ---------- 客户 ----------
@@ -183,51 +183,139 @@ export interface UpdateCustomerRequest {
   status?: number
 }
 
-// ---------- 商品 ----------
+// ---------- 商品 SPU / SKU ----------
+
+// 规格键值对（SKU 快照与建品输入），如 { name: '颜色', value: '黑' }。
+export interface SpecKV {
+  name: string
+  value: string
+}
+
+// 商品（SPU：同款聚合，具体可卖单元见 ProductSku）。
+// 单价/条码/安全库存等「随变体变化」的字段已下沉到 ProductSku，SPU 只承载共性信息。
 export interface Product {
   id: number
   tenantId: number
-  sku: string
   name: string
   categoryId: number
   categoryName: string // 展示用
+  brand: string
   unit: string
-  price: number
-  currency: string // 价格货币单位（枚举 code，如 CNY/USD/EUR）
-  warningThreshold: number // 安全库存阈值（<=0 表示不预警）
+  image: string
+  description: string
+  status: string // draft | on_sale | off_shelf（字符串枚举，避免零值陷阱）
   totalStock: number // 全仓库总库存（聚合）
   warehouseIds: number[] // 归属仓库（显式关联）
   warehouseNames: string[] // 展示用仓库名
-  description: string
-  status: number // 1:在售 0:下架
+  skuCount: number // SKU 数量（聚合）
   createdAt: string
   updatedAt: string
 }
 
+// 商品具体可卖单元（SKU）。库存、价格、条码均挂在 SKU 维度。
+export interface ProductSku {
+  id: number
+  tenantId: number
+  productId: number
+  productName: string
+  skuCode: string
+  specSnapshot: string // 规格组合 JSON 冗余，如 [{"name":"颜色","value":"黑"}]
+  price: number
+  costPrice: number
+  currency: string
+  warningThreshold: number // 安全库存阈值（<=0 表示不预警）
+  barcode: string
+  status: string // draft | on_sale | off_shelf
+  createdAt: string
+  updatedAt: string
+}
+
+// 商品规格维度（如「颜色」「尺寸」），隶属于某个 SPU。
+export interface ProductSpec {
+  id: number
+  tenantId: number
+  productId: number
+  name: string
+  values: string[] // 该维度下的取值列表（如 红/蓝/黑）
+  sort: number
+  createdAt: string
+  updatedAt: string
+}
+
+// SPU 详情（表头 + 规格维度 + SKU 列表），供详情接口返回。
+export interface ProductDetail {
+  id: number
+  tenantId: number
+  name: string
+  categoryId: number
+  categoryName: string
+  brand: string
+  unit: string
+  image: string
+  description: string
+  status: string
+  totalStock: number
+  warehouseIds: number[]
+  warehouseNames: string[]
+  skuCount: number
+  createdAt: string
+  updatedAt: string
+  specs: ProductSpec[]
+  skus: ProductSku[]
+}
+
+// 创建商品时某一个 SKU 的输入（前端计算笛卡尔积后逐条填价）。
+export interface CreateSkuInput {
+  skuCode: string
+  specs?: SpecKV[]
+  price?: number
+  costPrice?: number
+  currency?: string
+  barcode?: string
+  warningThreshold?: number
+  status?: string
+}
+
+// 更新指定 SKU（各字段可选）。
+export interface UpdateSkuInput {
+  skuCode?: string
+  specs?: SpecKV[]
+  price?: number
+  costPrice?: number
+  currency?: string
+  barcode?: string
+  warningThreshold?: number
+  status?: string
+}
+
+// 给已有 SPU 新增一个规格维度（含若干取值）。
+export interface AddSpecInput {
+  name: string
+  values: string[]
+  sort?: number
+}
+
 export interface CreateProductRequest {
-  sku?: string
   name: string
   categoryId?: number
-  warehouseIds?: number[] // 归属仓库（显式关联），选填
+  brand?: string
   unit?: string
-  price?: number
-  currency?: string // 价格货币单位（枚举 code）
-  warningThreshold?: number // 安全库存阈值（<=0 表示不预警）
+  image?: string
   description?: string
-  status?: number
+  status?: string
+  warehouseIds?: number[] // 归属仓库（显式关联），选填
+  skus: CreateSkuInput[] // 至少一个 SKU（单品即一个无规格 SKU）
 }
 
 export interface UpdateProductRequest {
-  sku?: string
   name?: string
   categoryId?: number
-  warehouseIds?: number[] // 归属仓库（显式关联），传则整体替换
+  brand?: string
   unit?: string
-  price?: number
-  currency?: string // 价格货币单位（枚举 code）
-  warningThreshold?: number // 安全库存阈值（<=0 表示不预警）
+  image?: string
   description?: string
-  status?: number
+  status?: string
+  warehouseIds?: number[] // 归属仓库（显式关联），传则整体替换
 }
 
 // ---------- 库存 ----------
@@ -236,7 +324,7 @@ export interface InventoryView {
   warehouseName: string
   productId: number
   productName: string
-  sku: string
+  skuCode: string
   quantity: number // 可用库存
   lockedQuantity: number // 锁定（预留）库存
   updatedAt: string
@@ -248,6 +336,7 @@ export interface InventoryHistoryView {
   warehouseName: string
   productId: number
   productName: string
+  skuCode: string
   changeType: string // stock_in | stock_out | adjust | transfer | reserve | release | return
   changeQty: number // 可用库存变动（正=增加 负=减少）
   beforeQty: number
@@ -287,7 +376,7 @@ export interface TransferHistoryView {
   toWarehouseName: string
   productId: number
   productName: string
-  sku: string
+  skuCode: string
   quantity: number
   remark: string
   operatorId: number
@@ -492,7 +581,7 @@ export interface UpdatePurchaseStatusRequest {
 export interface LowStockItem {
   productId: number
   name: string
-  sku: string
+  skuCode: string
   availableStock: number // 可用库存（不含锁定）
   warningThreshold: number // 安全库存阈值（0 表示未设置）
   level: string // "out" 缺货 | "low" 低于安全库存
@@ -700,7 +789,7 @@ export interface StocktakeItem {
   stocktakeId: number
   productId: number
   productName: string
-  productSku: string
+  skuCode: string
   unit: string
   bookQty: number
   physicalQty: number

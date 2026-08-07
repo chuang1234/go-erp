@@ -13,44 +13,44 @@ import (
 
 // InventoryRepository 库存与库存流水仓储（按租户隔离）
 type InventoryRepository interface {
-	// Get 获取某仓库某商品的库存（不存在返回 nil, nil）
-	Get(c *gin.Context, warehouseID, productID int64) (*model.Inventory, error)
-	// GetTx 在调用方事务中读取某仓库某商品的库存（不存在返回 nil, nil）。
-	// 事务内读必须走同一句柄，禁止调用非事务的 Get（会另开连接，脱离事务视图）。
-	GetTx(tx *gorm.DB, c *gin.Context, warehouseID, productID int64) (*model.Inventory, error)
+	// Get 获取某仓库某 SKU 的库存（不存在返回 nil, nil）
+	Get(c *gin.Context, warehouseID, skuID, productID int64) (*model.Inventory, error)
+	// GetTx 在调用方事务中读取某仓库某 SKU 的库存（不存在返回 nil, nil）。
+	GetTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID int64) (*model.Inventory, error)
 	// ListByWarehouse 取某仓库下全部库存行（不分页），用于盘点建单时生成账面快照。
 	ListByWarehouse(c *gin.Context, warehouseID int64) ([]model.Inventory, error)
 	// Adjust 在一个事务中调整可用库存并写入流水（自动处理不存在时的创建）。
-	// delta 可为负（出库/扣减），变动后可用数量不可为负。不影响锁定库存。
-	Adjust(c *gin.Context, warehouseID, productID, delta int64, changeType, refType string, refID int64, remark string) error
+	Adjust(c *gin.Context, warehouseID, skuID, productID, delta int64, changeType, refType string, refID int64, remark string) error
 	// AdjustTx 在调用方提供的 *gorm.DB 事务中调整可用库存并写入流水（不重复开启事务）。
-	AdjustTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, delta int64, changeType, refType string, refID int64, remark string) error
+	AdjustTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, delta int64, changeType, refType string, refID int64, remark string) error
 	// Transact 开启一个事务，把 fn 内的多个库存变动与业务状态变更放进同一事务（原子提交/回滚）。
 	Transact(c *gin.Context, fn func(tx *gorm.DB) error) error
 	// Reserve 订单确认时预留库存：可用减少、锁定增加（校验可用充足）。
-	Reserve(c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
+	Reserve(c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error
 	// Release 订单取消未发货时释放预留：锁定减少、可用增加。
-	Release(c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
+	Release(c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error
 	// ShipOut 订单发货时出库：锁定减少（实物离库，可用不变）。
-	ShipOut(c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
+	ShipOut(c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error
 	// Restock 订单退货时回补：可用增加（实物退回）。
-	Restock(c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
+	Restock(c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error
 	// 以下 Tx 变体在调用方提供的 *gorm.DB 事务中执行，用于把库存变动与订单状态变更放进同一事务。
-	ReserveTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
-	ReleaseTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
-	ShipOutTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
-	RestockTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error
-	// List 库存列表（可按仓库/商品过滤，createdAt/updatedAt 区间）
+	ReserveTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error
+	ReleaseTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error
+	ShipOutTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error
+	RestockTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error
+	// List 库存列表（可按仓库/商品/SKU过滤，createdAt/updatedAt 区间）
 	List(c *gin.Context, q *model.ListInventoryQuery) ([]model.Inventory, int64, error)
-	// SumByProducts 汇总每个商品在全租户仓库中的在库总量（可用+锁定，用于商品列表展示）
+	// SumByProducts 汇总每个商品(SPU)在全租户仓库中的在库总量（可用+锁定，用于商品列表展示）
 	SumByProducts(c *gin.Context, productIDs []int64) (map[int64]int64, error)
-	// SumAvailableByProducts 汇总每个商品在全租户仓库中的可用库存（仅 quantity，不含锁定，用于库存预警）
+	// SumAvailableByProducts 汇总每个商品(SPU)在全租户仓库中的可用库存（仅 quantity，不含锁定，用于库存预警）
 	SumAvailableByProducts(c *gin.Context, productIDs []int64) (map[int64]int64, error)
-	// ListHistory 库存流水列表（可按仓库/商品过滤，createdAt 区间）
+	// SumAvailableBySkus 汇总每个 SKU 在全租户仓库中的可用库存（仅 quantity，不含锁定，用于库存预警）
+	SumAvailableBySkus(c *gin.Context, skuIDs []int64) (map[int64]int64, error)
+	// ListHistory 库存流水列表（可按仓库/商品/SKU过滤，createdAt 区间）
 	ListHistory(c *gin.Context, q *model.ListHistoryQuery) ([]model.InventoryHistory, int64, error)
 	// CreateTransferTx 在调用方提供的事务中写入一条调拨单（拿到自增 ID 后可作为流水 RefID 关联追溯）。
 	CreateTransferTx(tx *gorm.DB, c *gin.Context, t *model.InventoryTransfer) error
-	// ListTransfers 调拨历史列表（可按源仓/目标仓/商品过滤）
+	// ListTransfers 调拨历史列表（可按源仓/目标仓/商品/SKU过滤）
 	ListTransfers(c *gin.Context, q *model.ListTransferQuery) ([]model.InventoryTransfer, int64, error)
 }
 
@@ -62,10 +62,10 @@ func NewInventoryRepositoryDB(db *gorm.DB) InventoryRepository {
 	return &inventoryRepositoryDB{db: db}
 }
 
-func (r *inventoryRepositoryDB) Get(c *gin.Context, warehouseID, productID int64) (*model.Inventory, error) {
+func (r *inventoryRepositoryDB) Get(c *gin.Context, warehouseID, skuID, productID int64) (*model.Inventory, error) {
 	var inv model.Inventory
 	if err := r.db.WithContext(c).
-		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", context.TenantID(c), warehouseID, productID).
+		Where("tenant_id = ? AND warehouse_id = ? AND sku_id = ? AND product_id = ?", context.TenantID(c), warehouseID, skuID, productID).
 		First(&inv).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -76,13 +76,13 @@ func (r *inventoryRepositoryDB) Get(c *gin.Context, warehouseID, productID int64
 }
 
 // GetTx 在调用方事务中读取库存（不存在返回 nil, nil）。
-func (r *inventoryRepositoryDB) GetTx(tx *gorm.DB, c *gin.Context, warehouseID, productID int64) (*model.Inventory, error) {
+func (r *inventoryRepositoryDB) GetTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID int64) (*model.Inventory, error) {
 	if tx == nil {
 		tx = r.db
 	}
 	var inv model.Inventory
 	if err := tx.WithContext(c).
-		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", context.TenantID(c), warehouseID, productID).
+		Where("tenant_id = ? AND warehouse_id = ? AND sku_id = ? AND product_id = ?", context.TenantID(c), warehouseID, skuID, productID).
 		First(&inv).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -92,12 +92,12 @@ func (r *inventoryRepositoryDB) GetTx(tx *gorm.DB, c *gin.Context, warehouseID, 
 	return &inv, nil
 }
 
-// ListByWarehouse 取某仓库下全部库存行（不分页，按商品 ID 升序），用于盘点建单快照。
+// ListByWarehouse 取某仓库下全部库存行（不分页，按 SKU ID 升序），用于盘点建单快照。
 func (r *inventoryRepositoryDB) ListByWarehouse(c *gin.Context, warehouseID int64) ([]model.Inventory, error) {
 	var list []model.Inventory
 	err := r.db.WithContext(c).
 		Where("tenant_id = ? AND warehouse_id = ?", context.TenantID(c), warehouseID).
-		Order("product_id ASC").Find(&list).Error
+		Order("sku_id ASC").Find(&list).Error
 	return list, err
 }
 
@@ -106,7 +106,7 @@ func (r *inventoryRepositoryDB) ListByWarehouse(c *gin.Context, warehouseID int6
 // dQty 为可用库存变动量，dLocked 为锁定库存变动量。
 // 约束：变动后可用不可为负、变动后锁定不可为负。
 func (r *inventoryRepositoryDB) changeCore(
-	db *gorm.DB, c *gin.Context, warehouseID, productID int64,
+	db *gorm.DB, c *gin.Context, warehouseID, skuID, productID int64,
 	dQty, dLocked int64, changeType, refType string, refID int64, remark string,
 ) error {
 	tenantID := context.TenantID(c)
@@ -117,18 +117,19 @@ func (r *inventoryRepositoryDB) changeCore(
 	now := time.Now()
 
 	var inv model.Inventory
-	err := db.WithContext(c).Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID).
+	err := db.WithContext(c).Where("tenant_id = ? AND warehouse_id = ? AND sku_id = ? AND product_id = ?", tenantID, warehouseID, skuID, productID).
 		First(&inv).Error
 	var beforeQ, beforeL int64
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		inv = model.Inventory{
-			TenantID:      tenantID,
-			WarehouseID:   warehouseID,
-			ProductID:     productID,
-			Quantity:      0,
+			TenantID:       tenantID,
+			WarehouseID:    warehouseID,
+			SkuID:          skuID,
+			ProductID:      productID,
+			Quantity:       0,
 			LockedQuantity: 0,
-			CreatedAt:     now,
-			UpdatedAt:     now,
+			CreatedAt:      now,
+			UpdatedAt:      now,
 		}
 	} else if err != nil {
 		return err
@@ -165,37 +166,38 @@ func (r *inventoryRepositoryDB) changeCore(
 	}
 
 	history := model.InventoryHistory{
-		TenantID:    tenantID,
-		WarehouseID: warehouseID,
-		ProductID:   productID,
-		ChangeType:  changeType,
-		ChangeQty:   dQty,
-		BeforeQty:   beforeQ,
-		AfterQty:    afterQ,
+		TenantID:     tenantID,
+		WarehouseID:  warehouseID,
+		ProductID:    productID,
+		SkuID:        skuID,
+		ChangeType:   changeType,
+		ChangeQty:    dQty,
+		BeforeQty:    beforeQ,
+		AfterQty:     afterQ,
 		BeforeLocked: beforeL,
-		AfterLocked: afterL,
-		RefType:     refType,
-		RefID:       refID,
-		Remark:      remark,
-		OperatorID:  operatorID,
-		CreatedAt:   now,
+		AfterLocked:  afterL,
+		RefType:      refType,
+		RefID:        refID,
+		Remark:       remark,
+		OperatorID:   operatorID,
+		CreatedAt:    now,
 	}
 	return db.Create(&history).Error
 }
 
 // Adjust 调整可用库存（不影响锁定），用于采购入库、手动入库、盘点调整。自带事务。
 func (r *inventoryRepositoryDB) Adjust(
-	c *gin.Context, warehouseID, productID, delta int64,
+	c *gin.Context, warehouseID, skuID, productID, delta int64,
 	changeType, refType string, refID int64, remark string,
 ) error {
 	return r.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		return r.changeCore(tx, c, warehouseID, productID, delta, 0, changeType, refType, refID, remark)
+		return r.changeCore(tx, c, warehouseID, skuID, productID, delta, 0, changeType, refType, refID, remark)
 	})
 }
 
 // AdjustTx 在调用方提供的事务中调整可用库存（不重复开启事务），用于把入库与状态变更放进同一事务。
-func (r *inventoryRepositoryDB) AdjustTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, delta int64, changeType, refType string, refID int64, remark string) error {
-	return r.changeCore(tx, c, warehouseID, productID, delta, 0, changeType, refType, refID, remark)
+func (r *inventoryRepositoryDB) AdjustTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, delta int64, changeType, refType string, refID int64, remark string) error {
+	return r.changeCore(tx, c, warehouseID, skuID, productID, delta, 0, changeType, refType, refID, remark)
 }
 
 // Transact 开启一个事务，把 fn 内的多个库存变动与业务状态变更放进同一事务，原子提交或整体回滚。
@@ -204,45 +206,45 @@ func (r *inventoryRepositoryDB) Transact(c *gin.Context, fn func(tx *gorm.DB) er
 }
 
 // Reserve 订单确认预留：可用 -qty，锁定 +qty。自带事务。
-func (r *inventoryRepositoryDB) Reserve(c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error {
+func (r *inventoryRepositoryDB) Reserve(c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error {
 	return r.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		return r.changeCore(tx, c, warehouseID, productID, -qty, qty, model.InvChangeReserve, model.InvRefOrder, refID, remark)
+		return r.changeCore(tx, c, warehouseID, skuID, productID, -qty, qty, model.InvChangeReserve, model.InvRefOrder, refID, remark)
 	})
 }
 
 // Release 订单取消（未发货）释放预留：可用 +qty，锁定 -qty。自带事务。
-func (r *inventoryRepositoryDB) Release(c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error {
+func (r *inventoryRepositoryDB) Release(c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error {
 	return r.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		return r.changeCore(tx, c, warehouseID, productID, qty, -qty, model.InvChangeRelease, model.InvRefOrder, refID, remark)
+		return r.changeCore(tx, c, warehouseID, skuID, productID, qty, -qty, model.InvChangeRelease, model.InvRefOrder, refID, remark)
 	})
 }
 
 // ShipOut 订单发货出库：锁定 -qty（实物离库，可用不变；可用已在预留时扣除）。自带事务。
-func (r *inventoryRepositoryDB) ShipOut(c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error {
+func (r *inventoryRepositoryDB) ShipOut(c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error {
 	return r.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		return r.changeCore(tx, c, warehouseID, productID, 0, -qty, model.InvChangeOut, model.InvRefOrder, refID, remark)
+		return r.changeCore(tx, c, warehouseID, skuID, productID, 0, -qty, model.InvChangeOut, model.InvRefOrder, refID, remark)
 	})
 }
 
 // Restock 订单退货回补：可用 +qty（实物退回）。自带事务。
-func (r *inventoryRepositoryDB) Restock(c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error {
+func (r *inventoryRepositoryDB) Restock(c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error {
 	return r.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		return r.changeCore(tx, c, warehouseID, productID, qty, 0, model.InvChangeReturn, model.InvRefOrder, refID, remark)
+		return r.changeCore(tx, c, warehouseID, skuID, productID, qty, 0, model.InvChangeReturn, model.InvRefOrder, refID, remark)
 	})
 }
 
 // Tx 变体：在调用方传入的事务中执行，便于与订单/采购状态变更纳入同一事务（不重复开启事务）。
-func (r *inventoryRepositoryDB) ReserveTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error {
-	return r.changeCore(tx, c, warehouseID, productID, -qty, qty, model.InvChangeReserve, model.InvRefOrder, refID, remark)
+func (r *inventoryRepositoryDB) ReserveTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error {
+	return r.changeCore(tx, c, warehouseID, skuID, productID, -qty, qty, model.InvChangeReserve, model.InvRefOrder, refID, remark)
 }
-func (r *inventoryRepositoryDB) ReleaseTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error {
-	return r.changeCore(tx, c, warehouseID, productID, qty, -qty, model.InvChangeRelease, model.InvRefOrder, refID, remark)
+func (r *inventoryRepositoryDB) ReleaseTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error {
+	return r.changeCore(tx, c, warehouseID, skuID, productID, qty, -qty, model.InvChangeRelease, model.InvRefOrder, refID, remark)
 }
-func (r *inventoryRepositoryDB) ShipOutTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error {
-	return r.changeCore(tx, c, warehouseID, productID, 0, -qty, model.InvChangeOut, model.InvRefOrder, refID, remark)
+func (r *inventoryRepositoryDB) ShipOutTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error {
+	return r.changeCore(tx, c, warehouseID, skuID, productID, 0, -qty, model.InvChangeOut, model.InvRefOrder, refID, remark)
 }
-func (r *inventoryRepositoryDB) RestockTx(tx *gorm.DB, c *gin.Context, warehouseID, productID, qty, refID int64, remark string) error {
-	return r.changeCore(tx, c, warehouseID, productID, qty, 0, model.InvChangeReturn, model.InvRefOrder, refID, remark)
+func (r *inventoryRepositoryDB) RestockTx(tx *gorm.DB, c *gin.Context, warehouseID, skuID, productID, qty, refID int64, remark string) error {
+	return r.changeCore(tx, c, warehouseID, skuID, productID, qty, 0, model.InvChangeReturn, model.InvRefOrder, refID, remark)
 }
 
 func (r *inventoryRepositoryDB) List(c *gin.Context, q *model.ListInventoryQuery) ([]model.Inventory, int64, error) {
@@ -257,6 +259,9 @@ func (r *inventoryRepositoryDB) List(c *gin.Context, q *model.ListInventoryQuery
 	}
 	if q.ProductID > 0 {
 		query = query.Where("product_id = ?", q.ProductID)
+	}
+	if q.SkuID > 0 {
+		query = query.Where("sku_id = ?", q.SkuID)
 	}
 	if q.CreatedAtStart != "" {
 		query = query.Where("DATE(created_at) >= ?", q.CreatedAtStart)
@@ -328,6 +333,30 @@ func (r *inventoryRepositoryDB) SumAvailableByProducts(c *gin.Context, productID
 	return result, nil
 }
 
+func (r *inventoryRepositoryDB) SumAvailableBySkus(c *gin.Context, skuIDs []int64) (map[int64]int64, error) {
+	result := make(map[int64]int64, len(skuIDs))
+	if len(skuIDs) == 0 {
+		return result, nil
+	}
+	type row struct {
+		SkuID int64
+		Total int64
+	}
+	var rows []row
+	if err := r.db.WithContext(c).
+		Model(&model.Inventory{}).
+		Select("sku_id, SUM(quantity) AS total").
+		Where("tenant_id = ? AND sku_id IN ?", context.TenantID(c), skuIDs).
+		Group("sku_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, rw := range rows {
+		result[rw.SkuID] = rw.Total
+	}
+	return result, nil
+}
+
 func (r *inventoryRepositoryDB) ListHistory(c *gin.Context, q *model.ListHistoryQuery) ([]model.InventoryHistory, int64, error) {
 	page, size := q.Paginate()
 	var (
@@ -340,6 +369,9 @@ func (r *inventoryRepositoryDB) ListHistory(c *gin.Context, q *model.ListHistory
 	}
 	if q.ProductID > 0 {
 		query = query.Where("product_id = ?", q.ProductID)
+	}
+	if q.SkuID > 0 {
+		query = query.Where("sku_id = ?", q.SkuID)
 	}
 	if q.CreatedAtStart != "" {
 		query = query.Where("DATE(created_at) >= ?", q.CreatedAtStart)
@@ -370,7 +402,7 @@ func (r *inventoryRepositoryDB) CreateTransferTx(tx *gorm.DB, c *gin.Context, t 
 	return tx.WithContext(c).Create(t).Error
 }
 
-// ListTransfers 调拨历史列表（可按源仓/目标仓/商品过滤，createdAt 区间）
+// ListTransfers 调拨历史列表（可按源仓/目标仓/商品/SKU过滤，createdAt 区间）
 func (r *inventoryRepositoryDB) ListTransfers(c *gin.Context, q *model.ListTransferQuery) ([]model.InventoryTransfer, int64, error) {
 	page, size := q.Paginate()
 	var (
@@ -386,6 +418,9 @@ func (r *inventoryRepositoryDB) ListTransfers(c *gin.Context, q *model.ListTrans
 	}
 	if q.ProductID > 0 {
 		query = query.Where("product_id = ?", q.ProductID)
+	}
+	if q.SkuID > 0 {
+		query = query.Where("sku_id = ?", q.SkuID)
 	}
 	if q.CreatedAtStart != "" {
 		query = query.Where("DATE(created_at) >= ?", q.CreatedAtStart)

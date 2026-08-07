@@ -25,6 +25,7 @@ type StocktakeService struct {
 	repo          *repository.StocktakeRepos
 	inventoryRepo repository.InventoryRepository
 	productRepo   repository.ProductRepository
+	skuRepo       repository.ProductSkuRepository
 	warehouseRepo repository.WarehouseRepository
 	db            *gorm.DB
 }
@@ -34,6 +35,7 @@ func NewStocktakeService(
 	repo *repository.StocktakeRepos,
 	inventoryRepo repository.InventoryRepository,
 	productRepo repository.ProductRepository,
+	skuRepo repository.ProductSkuRepository,
 	warehouseRepo repository.WarehouseRepository,
 	db *gorm.DB,
 ) *StocktakeService {
@@ -41,6 +43,7 @@ func NewStocktakeService(
 		repo:          repo,
 		inventoryRepo: inventoryRepo,
 		productRepo:   productRepo,
+		skuRepo:       skuRepo,
 		warehouseRepo: warehouseRepo,
 		db:            db,
 	}
@@ -52,8 +55,8 @@ func generateStocktakeNo() string {
 	return "ST" + time.Now().Format("20060102150405") + fmt.Sprintf("%04d", rand.Intn(10000))
 }
 
-// Create 创建盘点单，并按仓库库存生成账面快照明细。
-// req.ProductIDs 为空 = 全仓盘点；非空 = 抽盘（指定商品，未建库存的按账面 0 处理）。
+// Create 创建盘点单，并按仓库 SKU 库存生成账面快照明细。
+// req.SkuIDs 为空 = 全仓盘点；非空 = 抽盘（指定 SKU，未建库存的按账面 0 处理）。
 func (s *StocktakeService) Create(c *gin.Context, req *model.CreateStocktakeRequest) (*model.StocktakeDetail, error) {
 	wh, err := s.warehouseRepo.GetByID(c, req.WarehouseID)
 	if err != nil {
@@ -61,39 +64,6 @@ func (s *StocktakeService) Create(c *gin.Context, req *model.CreateStocktakeRequ
 	}
 	if wh == nil {
 		return nil, errors.New("仓库不存在")
-	}
-
-	// 1) 取账面快照：book = 可用 + 锁定（锁定的货实物仍在仓库，必须计入账面）
-	invs, err := s.inventoryRepo.ListByWarehouse(c, req.WarehouseID)
-	if err != nil {
-		return nil, err
-	}
-	book := make(map[int64]int64, len(invs))
-	for _, inv := range invs {
-		book[inv.ProductID] = inv.Quantity + inv.LockedQuantity
-	}
-
-	// 2) 确定要盘的商品集合
-	productIDs := req.ProductIDs
-	if len(productIDs) == 0 {
-		productIDs = make([]int64, 0, len(invs))
-		for _, inv := range invs {
-			productIDs = append(productIDs, inv.ProductID)
-		}
-	}
-	productIDs = dedupInt64(productIDs)
-	if len(productIDs) == 0 {
-		return nil, errors.New("该仓库暂无库存记录，无法生成盘点明细；请指定要盘点的商品")
-	}
-
-	// 3) 批量取商品名称/SKU/单位快照
-	prods, err := s.productRepo.ListByIDs(c, productIDs)
-	if err != nil {
-		return nil, err
-	}
-	pMap := make(map[int64]model.Product, len(prods))
-	for _, p := range prods {
-		pMap[p.ID] = p
 	}
 
 	tenantID := context.TenantID(c)
@@ -110,29 +80,69 @@ func (s *StocktakeService) Create(c *gin.Context, req *model.CreateStocktakeRequ
 	}
 
 	var items []model.StocktakeItem
+	// 事务外读取：解析 SKU 列表与每条的快照/账面数。
+	// 严禁在事务内调用非事务的 repo 方法（会另开连接，单连接下直接死锁），
+	// 与库存 Transfer「事务外预取」范式一致。
+	skuIDs := req.SkuIDs
+	if len(skuIDs) == 0 {
+		invs, e := s.inventoryRepo.ListByWarehouse(c, req.WarehouseID)
+		if e != nil {
+			return nil, e
+		}
+		skuIDs = make([]int64, 0, len(invs))
+		for _, inv := range invs {
+			skuIDs = append(skuIDs, inv.SkuID)
+		}
+	}
+	skuIDs = dedupInt64(skuIDs)
+	items = make([]model.StocktakeItem, 0, len(skuIDs))
+	for _, skuID := range skuIDs {
+		sku, e := s.skuRepo.GetByID(c, skuID)
+		if e != nil {
+			return nil, e
+		}
+		if sku == nil {
+			continue
+		}
+		p, e := s.productRepo.GetByID(c, sku.ProductID)
+		if e != nil {
+			return nil, e
+		}
+		if p == nil {
+			continue
+		}
+		inv, e := s.inventoryRepo.Get(c, req.WarehouseID, skuID, sku.ProductID)
+		if e != nil {
+			return nil, e
+		}
+		bookQty := int64(0)
+		if inv != nil {
+			bookQty = inv.Quantity + inv.LockedQuantity
+		}
+		items = append(items, model.StocktakeItem{
+			TenantID:    tenantID,
+			StocktakeID: st.ID,
+			ProductID:   sku.ProductID,
+			SkuID:       sku.ID,
+			ProductName: p.Name,
+			SkuCode:     sku.SkuCode,
+			Specs:       sku.SpecSnapshot,
+			Unit:        p.Unit,
+			BookQty:     bookQty,
+		})
+	}
+	if len(items) == 0 {
+		return nil, errors.New("没有可盘点的 SKU（指定 SKU 不存在或不属于当前租户）")
+	}
+
+	// 事务内只做写入（建单 + 批量建明细 + 更新明细数）
 	err = s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		if e := s.repo.Stocktake.CreateTx(tx, c, st); e != nil {
 			return e
 		}
-		items = make([]model.StocktakeItem, 0, len(productIDs))
-		for _, pid := range productIDs {
-			p, ok := pMap[pid]
-			if !ok {
-				// 指定了不存在（或跨租户）的商品，直接跳过，避免脏数据
-				continue
-			}
-			items = append(items, model.StocktakeItem{
-				TenantID:    tenantID,
-				StocktakeID: st.ID,
-				ProductID:   pid,
-				ProductName: p.Name,
-				ProductSKU:  p.SKU,
-				Unit:        p.Unit,
-				BookQty:     book[pid],
-			})
-		}
-		if len(items) == 0 {
-			return errors.New("没有可盘点的商品（指定商品不存在或不属于当前租户）")
+		// st.ID 由 CreateTx 生成，回填到明细的 StocktakeID 后再批量插入
+		for i := range items {
+			items[i].StocktakeID = st.ID
 		}
 		if e := s.repo.Item.BulkCreateTx(tx, c, items); e != nil {
 			return e
@@ -190,21 +200,28 @@ func (s *StocktakeService) AddItem(c *gin.Context, stocktakeID int64, req *model
 	if !model.StocktakeEditable(st.Status) {
 		return nil, errors.New("盘点单已完成或已取消，无法修改明细")
 	}
-	exists, err := s.repo.Item.ExistsProduct(c, stocktakeID, req.ProductID)
+	exists, err := s.repo.Item.ExistsSku(c, stocktakeID, req.SkuID)
 	if err != nil {
 		return nil, err
 	}
 	if exists {
-		return nil, errors.New("该商品已在盘点明细中")
+		return nil, errors.New("该 SKU 已在盘点明细中")
 	}
-	p, err := s.productRepo.GetByID(c, req.ProductID)
+	sku, err := s.skuRepo.GetByID(c, req.SkuID)
+	if err != nil {
+		return nil, err
+	}
+	if sku == nil {
+		return nil, errors.New("SKU 不存在")
+	}
+	p, err := s.productRepo.GetByID(c, sku.ProductID)
 	if err != nil {
 		return nil, err
 	}
 	if p == nil {
 		return nil, errors.New("商品不存在")
 	}
-	inv, err := s.inventoryRepo.Get(c, st.WarehouseID, req.ProductID)
+	inv, err := s.inventoryRepo.Get(c, st.WarehouseID, req.SkuID, sku.ProductID)
 	if err != nil {
 		return nil, err
 	}
@@ -215,9 +232,11 @@ func (s *StocktakeService) AddItem(c *gin.Context, stocktakeID int64, req *model
 	item := &model.StocktakeItem{
 		TenantID:    context.TenantID(c),
 		StocktakeID: stocktakeID,
-		ProductID:   req.ProductID,
+		ProductID:   sku.ProductID,
+		SkuID:       sku.ID,
 		ProductName: p.Name,
-		ProductSKU:  p.SKU,
+		SkuCode:     sku.SkuCode,
+		Specs:       sku.SpecSnapshot,
 		Unit:        p.Unit,
 		BookQty:     bookQty,
 		Remark:      req.Remark,
@@ -364,7 +383,7 @@ func (s *StocktakeService) Complete(c *gin.Context, id int64) (*model.StocktakeD
 		var profit, loss int64
 		for _, it := range items {
 			// 事务内读当前库存（禁止调用非事务的 Get，会脱离事务视图）
-			inv, e := s.inventoryRepo.GetTx(tx, c, st.WarehouseID, it.ProductID)
+			inv, e := s.inventoryRepo.GetTx(tx, c, st.WarehouseID, it.SkuID, it.ProductID)
 			if e != nil {
 				return e
 			}
@@ -393,7 +412,7 @@ func (s *StocktakeService) Complete(c *gin.Context, id int64) (*model.StocktakeD
 					it.ProductName, it.PhysicalQty, curLocked)
 			}
 			remark := fmt.Sprintf("盘点校正 %s（账面%d→实盘%d）", st.Code, curTotal, it.PhysicalQty)
-			if e := s.inventoryRepo.AdjustTx(tx, c, st.WarehouseID, it.ProductID, delta,
+			if e := s.inventoryRepo.AdjustTx(tx, c, st.WarehouseID, it.SkuID, it.ProductID, delta,
 				model.InvChangeAdjust, model.InvRefAdjust, st.ID, remark); e != nil {
 				return e
 			}

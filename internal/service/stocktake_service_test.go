@@ -3,6 +3,7 @@ package service_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -24,6 +25,7 @@ func setupStocktakeDB(t *testing.T) *gorm.DB {
 	sqlDB.SetMaxOpenConns(1)
 	if err := db.AutoMigrate(
 		&model.Warehouse{}, &model.Product{},
+		&model.ProductSku{}, &model.ProductSpec{}, &model.ProductSpecValue{},
 		&model.Inventory{}, &model.InventoryHistory{},
 		&model.Stocktake{}, &model.StocktakeItem{},
 	); err != nil {
@@ -37,19 +39,31 @@ func newStocktakeSvc(db *gorm.DB) *service.StocktakeService {
 		repository.NewStocktakeRepos(db),
 		repository.NewInventoryRepositoryDB(db),
 		repository.NewProductRepositoryDB(db),
+		repository.NewProductSkuRepositoryDB(db),
 		repository.NewWarehouseRepositoryDB(db),
 		db,
 	)
 }
 
-// seedStocktakeBase 建仓库 + 两个商品 + 库存（P1 可用100，P2 可用50/锁定10）
-func seedStocktakeBase(t *testing.T, db *gorm.DB) {
+// seedStocktakeBase 建仓库 + 两个商品（各一个 SKU）+ 库存（P1 可用100，P2 可用50/锁定10），
+// 返回两个 SKU 的 ID。
+func seedStocktakeBase(t *testing.T, db *gorm.DB) (skuID1, skuID2 int64) {
 	t.Helper()
 	db.Create(&model.Warehouse{ID: 1, TenantID: 7, Name: "主仓", Status: 1})
-	db.Create(&model.Product{ID: 1, TenantID: 7, Name: "商品一", SKU: "SKU1", Unit: "PIECE"})
-	db.Create(&model.Product{ID: 2, TenantID: 7, Name: "商品二", SKU: "SKU2", Unit: "BOX"})
-	db.Create(&model.Inventory{TenantID: 7, WarehouseID: 1, ProductID: 1, Quantity: 100})
-	db.Create(&model.Inventory{TenantID: 7, WarehouseID: 1, ProductID: 2, Quantity: 50, LockedQuantity: 10})
+	db.Create(&model.Product{ID: 1, TenantID: 7, Name: "商品一", Unit: "PIECE"})
+	db.Create(&model.Product{ID: 2, TenantID: 7, Name: "商品二", Unit: "BOX"})
+	now := time.Now()
+	sku1 := &model.ProductSku{TenantID: 7, ProductID: 1, SkuCode: "SKU1", Status: model.ProductStatusOnSale, CreatedAt: now, UpdatedAt: now}
+	sku2 := &model.ProductSku{TenantID: 7, ProductID: 2, SkuCode: "SKU2", Status: model.ProductStatusOnSale, CreatedAt: now, UpdatedAt: now}
+	if err := db.Create(sku1).Error; err != nil {
+		t.Fatalf("create sku1: %v", err)
+	}
+	if err := db.Create(sku2).Error; err != nil {
+		t.Fatalf("create sku2: %v", err)
+	}
+	db.Create(&model.Inventory{TenantID: 7, WarehouseID: 1, ProductID: 1, SkuID: sku1.ID, Quantity: 100})
+	db.Create(&model.Inventory{TenantID: 7, WarehouseID: 1, ProductID: 2, SkuID: sku2.ID, Quantity: 50, LockedQuantity: 10})
+	return sku1.ID, sku2.ID
 }
 
 // TestStocktakeSnapshotAndComplete 验证：建单生成账面快照（含锁定量）→ 录实盘 → 完成后库存被校正、流水落库。
@@ -155,11 +169,11 @@ func TestStocktakeSnapshotAndComplete(t *testing.T) {
 // TestStocktakeRejectBelowLocked 验证：实盘数小于已锁定库存时拒绝完成，且不产生任何库存变动。
 func TestStocktakeRejectBelowLocked(t *testing.T) {
 	db := setupStocktakeDB(t)
-	seedStocktakeBase(t, db)
+	_, sku2 := seedStocktakeBase(t, db)
 	svc := newStocktakeSvc(db)
 	c := testCtx(7, 1)
 
-	detail, err := svc.Create(c, &model.CreateStocktakeRequest{WarehouseID: 1, ProductIDs: []int64{2}})
+	detail, err := svc.Create(c, &model.CreateStocktakeRequest{WarehouseID: 1, SkuIDs: []int64{sku2}})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -189,11 +203,11 @@ func TestStocktakeRejectBelowLocked(t *testing.T) {
 // TestStocktakeCancelAndTenantIsolation 验证：取消不动库存；跨租户不可见。
 func TestStocktakeCancelAndTenantIsolation(t *testing.T) {
 	db := setupStocktakeDB(t)
-	seedStocktakeBase(t, db)
+	sku1, _ := seedStocktakeBase(t, db)
 	svc := newStocktakeSvc(db)
 	c := testCtx(7, 1)
 
-	detail, err := svc.Create(c, &model.CreateStocktakeRequest{WarehouseID: 1, ProductIDs: []int64{1}})
+	detail, err := svc.Create(c, &model.CreateStocktakeRequest{WarehouseID: 1, SkuIDs: []int64{sku1}})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}

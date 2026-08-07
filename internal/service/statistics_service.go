@@ -16,10 +16,11 @@ import (
 type StatisticsService struct {
 	db            *gorm.DB
 	inventoryRepo repository.InventoryRepository
+	productRepo   repository.ProductRepository
 }
 
-func NewStatisticsService(db *gorm.DB, inventoryRepo repository.InventoryRepository) *StatisticsService {
-	return &StatisticsService{db: db, inventoryRepo: inventoryRepo}
+func NewStatisticsService(db *gorm.DB, inventoryRepo repository.InventoryRepository, productRepo repository.ProductRepository) *StatisticsService {
+	return &StatisticsService{db: db, inventoryRepo: inventoryRepo, productRepo: productRepo}
 }
 
 // GetDashboard 计算并返回仪表盘真实指标。
@@ -147,51 +148,69 @@ func (s *StatisticsService) customerTrend(tid int64, now time.Time) []model.Mont
 	return out
 }
 
-// lowStock 计算库存预警明细。
-// 预警规则（仅对在售商品生效）：
+// lowStock 计算库存预警明细（按 SKU 维度，安全库存已下沉到 SKU）。
+// 预警规则（仅对在售 SKU 生效）：
 //  1. 缺货：可用库存 == 0；
 //  2. 低于安全库存：可用库存 < 安全库存阈值（阈值需 > 0）。
 func (s *StatisticsService) lowStock(c *gin.Context, tid int64) ([]model.LowStockItem, error) {
-	var products []model.Product
-	if err := s.db.WithContext(c).Where("tenant_id = ? AND status = ?", tid, 1).Find(&products).Error; err != nil {
+	var skus []model.ProductSku
+	if err := s.db.WithContext(c).Where("tenant_id = ? AND status = ?", tid, model.ProductStatusOnSale).Find(&skus).Error; err != nil {
 		return nil, err
 	}
-	if len(products) == 0 {
+	if len(skus) == 0 {
 		return []model.LowStockItem{}, nil
 	}
 
-	ids := make([]int64, 0, len(products))
-	for _, p := range products {
-		ids = append(ids, p.ID)
+	ids := make([]int64, 0, len(skus))
+	for _, sku := range skus {
+		ids = append(ids, sku.ID)
 	}
-	avail, err := s.inventoryRepo.SumAvailableByProducts(c, ids)
+	avail, err := s.inventoryRepo.SumAvailableBySkus(c, ids)
 	if err != nil {
 		return nil, err
 	}
 
-	items := make([]model.LowStockItem, 0, len(products))
-	for _, p := range products {
-		a := avail[p.ID]
-		if p.WarningThreshold > 0 && a < p.WarningThreshold {
+	// 批量取 SPU 名称
+	pids := make([]int64, 0, len(skus))
+	for _, sku := range skus {
+		pids = append(pids, sku.ProductID)
+	}
+	pMap := make(map[int64]model.Product)
+	if prods, e := s.productRepo.ListByIDs(c, dedupInt64(pids)); e == nil {
+		for _, p := range prods {
+			pMap[p.ID] = p
+		}
+	}
+
+	items := make([]model.LowStockItem, 0, len(skus))
+	for _, sku := range skus {
+		a := avail[sku.ID]
+		name := sku.ProductName
+		if p, ok := pMap[sku.ProductID]; ok {
+			name = p.Name
+		}
+		if sku.WarningThreshold > 0 && a < sku.WarningThreshold {
 			level := "low"
 			if a == 0 {
 				level = "out"
 			}
 			items = append(items, model.LowStockItem{
-				ProductID:        p.ID,
-				Name:             p.Name,
-				SKU:              p.SKU,
+				ProductID:        sku.ProductID,
+				SkuID:            sku.ID,
+				Name:             name,
+				SkuCode:          sku.SkuCode,
 				AvailableStock:   a,
-				WarningThreshold: p.WarningThreshold,
+				WarningThreshold: sku.WarningThreshold,
 				Level:            level,
 			})
 		} else if a == 0 {
 			items = append(items, model.LowStockItem{
-				ProductID:        p.ID,
-				Name:             p.Name,
-				SKU:              p.SKU,
+				ProductID:        sku.ProductID,
+				SkuID:            sku.ID,
+				Name:             name,
+				SkuCode:          sku.SkuCode,
 				AvailableStock:   a,
-				WarningThreshold: p.WarningThreshold,
+				WarningThreshold: sku.WarningThreshold,
 				Level:            "out",
 			})
 		}

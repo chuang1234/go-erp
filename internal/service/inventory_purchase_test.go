@@ -32,6 +32,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(
 		&model.Tenant{}, &model.User{}, &model.RefreshToken{},
 		&model.Warehouse{}, &model.Customer{}, &model.Category{}, &model.Product{},
+		&model.ProductSku{}, &model.ProductSpec{}, &model.ProductSpecValue{},
 		&model.ProductWarehouse{}, &model.Inventory{}, &model.InventoryHistory{}, &model.InventoryTransfer{},
 		&model.Order{}, &model.OrderItem{}, &model.OrderHistory{},
 		&model.Supplier{}, &model.PurchaseOrder{}, &model.PurchaseOrderItem{},
@@ -39,6 +40,28 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		t.Fatalf("migrate: %v", err)
 	}
 	return db
+}
+
+// seedProductWithSku 创建商品并附带一个默认 SKU，返回 sku 的 ID。
+func seedProductWithSku(t *testing.T, db *gorm.DB, tenantID, productID int64, skuCode string) int64 {
+	t.Helper()
+	if err := db.Create(&model.Product{ID: productID, TenantID: tenantID, Name: "P" + skuCode}).Error; err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+	sku := &model.ProductSku{
+		TenantID:   tenantID,
+		ProductID:  productID,
+		SkuCode:    skuCode,
+		Status:     model.ProductStatusOnSale,
+		Price:      1,
+		Currency:   "CNY",
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}
+	if err := db.Create(sku).Error; err != nil {
+		t.Fatalf("create sku: %v", err)
+	}
+	return sku.ID
 }
 
 func testCtx(tenantID, userID int64) *gin.Context {
@@ -51,24 +74,27 @@ func testCtx(tenantID, userID int64) *gin.Context {
 func TestPurchaseConfirmIdempotent(t *testing.T) {
 	db := setupTestDB(t)
 	db.Create(&model.Warehouse{ID: 1, TenantID: 1, Name: "WH-A", Status: 1})
-	db.Create(&model.Product{ID: 1, TenantID: 1, Name: "P1", SKU: "P1", Price: 1})
+	skuID := seedProductWithSku(t, db, 1, 1, "SKU1")
+	db.Create(&model.Inventory{TenantID: 1, WarehouseID: 1, ProductID: 1, SkuID: skuID, Quantity: 0})
 
 	po := &model.PurchaseOrder{
 		TenantID: 1, OrderNo: "PO1", WarehouseID: 1, SupplierID: 1,
 		Status: model.PurchaseStatusPending, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
-	items := []model.PurchaseOrderItem{{ProductID: 1, Quantity: 10, UnitPrice: 1, Amount: 10}}
+	items := []model.PurchaseOrderItem{{ProductID: 1, SkuID: skuID, Quantity: 10, UnitPrice: 1, Amount: 10}}
 	purchaseRepo := repository.NewPurchaseRepositoryDB(db)
 	if err := purchaseRepo.Create(testCtx(1, 1), po, items); err != nil {
 		t.Fatalf("create PO: %v", err)
 	}
 
 	invRepo := repository.NewInventoryRepositoryDB(db)
+	skuRepo := repository.NewProductSkuRepositoryDB(db)
 	svc := service.NewPurchaseService(
 		purchaseRepo,
 		repository.NewSupplierRepositoryDB(db),
 		repository.NewWarehouseRepositoryDB(db),
 		repository.NewProductRepositoryDB(db),
+		skuRepo,
 		invRepo,
 	)
 
@@ -76,7 +102,7 @@ func TestPurchaseConfirmIdempotent(t *testing.T) {
 	if _, err := svc.Confirm(testCtx(1, 1), po.ID); err != nil {
 		t.Fatalf("first confirm: %v", err)
 	}
-	inv, _ := invRepo.Get(testCtx(1, 1), 1, 1)
+	inv, _ := invRepo.Get(testCtx(1, 1), 1, skuID, 1)
 	if inv == nil || inv.Quantity != 10 {
 		t.Fatalf("after first confirm, expected qty 10, got %v", inv)
 	}
@@ -85,35 +111,36 @@ func TestPurchaseConfirmIdempotent(t *testing.T) {
 	if _, err := svc.Confirm(testCtx(1, 1), po.ID); err != nil {
 		t.Fatalf("second confirm should be idempotent: %v", err)
 	}
-	inv, _ = invRepo.Get(testCtx(1, 1), 1, 1)
+	inv, _ = invRepo.Get(testCtx(1, 1), 1, skuID, 1)
 	if inv.Quantity != 10 {
 		t.Fatalf("after second confirm, qty must remain 10, got %d", inv.Quantity)
 	}
 }
 
-// TestPurchaseConfirmAtomicOnFailure 验证：入库中途失败（这里模拟明细入库后若再失败）整体回滚。
-// 由于 changeCore 在库存不足时才失败，这里用「目标仓库不存在」间接验证事务不会残留脏数据：
-// 构造一个库存足以入库的采购单，随后通过并发重复确认验证不会因部分提交而翻倍。
+// TestPurchaseConfirmAtomicOnFailure 验证：多次确认（模拟并发重试）最终库存不翻倍。
 func TestPurchaseConfirmAtomicOnFailure(t *testing.T) {
 	db := setupTestDB(t)
 	db.Create(&model.Warehouse{ID: 1, TenantID: 1, Name: "WH-A", Status: 1})
-	db.Create(&model.Product{ID: 1, TenantID: 1, Name: "P1", SKU: "P1", Price: 1})
+	skuID := seedProductWithSku(t, db, 1, 1, "SKU1")
+	db.Create(&model.Inventory{TenantID: 1, WarehouseID: 1, ProductID: 1, SkuID: skuID, Quantity: 0})
 
 	po := &model.PurchaseOrder{
 		TenantID: 1, OrderNo: "PO2", WarehouseID: 1, SupplierID: 1,
 		Status: model.PurchaseStatusPending, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
-	items := []model.PurchaseOrderItem{{ProductID: 1, Quantity: 5, UnitPrice: 1, Amount: 5}}
+	items := []model.PurchaseOrderItem{{ProductID: 1, SkuID: skuID, Quantity: 5, UnitPrice: 1, Amount: 5}}
 	purchaseRepo := repository.NewPurchaseRepositoryDB(db)
 	if err := purchaseRepo.Create(testCtx(1, 1), po, items); err != nil {
 		t.Fatalf("create PO: %v", err)
 	}
 	invRepo := repository.NewInventoryRepositoryDB(db)
+	skuRepo := repository.NewProductSkuRepositoryDB(db)
 	svc := service.NewPurchaseService(
 		purchaseRepo,
 		repository.NewSupplierRepositoryDB(db),
 		repository.NewWarehouseRepositoryDB(db),
 		repository.NewProductRepositoryDB(db),
+		skuRepo,
 		invRepo,
 	)
 
@@ -123,7 +150,7 @@ func TestPurchaseConfirmAtomicOnFailure(t *testing.T) {
 			t.Fatalf("confirm #%d: %v", i+1, err)
 		}
 	}
-	inv, _ := invRepo.Get(testCtx(1, 1), 1, 1)
+	inv, _ := invRepo.Get(testCtx(1, 1), 1, skuID, 1)
 	if inv.Quantity != 5 {
 		t.Fatalf("after 3 confirms, qty must be 5 (no double counting), got %d", inv.Quantity)
 	}
@@ -135,22 +162,23 @@ func TestInventoryTransferAtomic(t *testing.T) {
 	db := setupTestDB(t)
 	db.Create(&model.Warehouse{ID: 1, TenantID: 1, Name: "WH-A", Status: 1})
 	db.Create(&model.Warehouse{ID: 2, TenantID: 1, Name: "WH-B", Status: 1})
-	db.Create(&model.Product{ID: 1, TenantID: 1, Name: "P1", SKU: "P1", Price: 1})
-	db.Create(&model.Inventory{TenantID: 1, WarehouseID: 1, ProductID: 1, Quantity: 100})
-	db.Create(&model.Inventory{TenantID: 1, WarehouseID: 2, ProductID: 1, Quantity: 0})
+	skuID := seedProductWithSku(t, db, 1, 1, "SKU1")
+	db.Create(&model.Inventory{TenantID: 1, WarehouseID: 1, ProductID: 1, SkuID: skuID, Quantity: 100})
+	db.Create(&model.Inventory{TenantID: 1, WarehouseID: 2, ProductID: 1, SkuID: skuID, Quantity: 0})
 
 	invRepo := repository.NewInventoryRepositoryDB(db)
+	skuRepo := repository.NewProductSkuRepositoryDB(db)
 	svc := service.NewInventoryService(invRepo,
-		repository.NewWarehouseRepositoryDB(db), repository.NewProductRepositoryDB(db), repository.NewUserRepositoryDB(db))
+		repository.NewWarehouseRepositoryDB(db), repository.NewProductRepositoryDB(db), skuRepo, repository.NewUserRepositoryDB(db))
 
 	// 正常调拨 30：A 100->70，B 0->30
 	if err := svc.Transfer(testCtx(1, 1), &model.TransferRequest{
-		FromWarehouseID: 1, ToWarehouseID: 2, ProductID: 1, Quantity: 30,
+		FromWarehouseID: 1, ToWarehouseID: 2, ProductID: 1, SkuID: skuID, Quantity: 30,
 	}); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
-	a, _ := invRepo.Get(testCtx(1, 1), 1, 1)
-	b, _ := invRepo.Get(testCtx(1, 1), 2, 1)
+	a, _ := invRepo.Get(testCtx(1, 1), 1, skuID, 1)
+	b, _ := invRepo.Get(testCtx(1, 1), 2, skuID, 1)
 	if a.Quantity != 70 || b.Quantity != 30 {
 		t.Fatalf("after transfer: A=%d B=%d, want 70/30", a.Quantity, b.Quantity)
 	}
@@ -166,12 +194,12 @@ func TestInventoryTransferAtomic(t *testing.T) {
 
 	// 超额调拨（A 仅 70）应整体回滚：A、B 不变
 	if err := svc.Transfer(testCtx(1, 1), &model.TransferRequest{
-		FromWarehouseID: 1, ToWarehouseID: 2, ProductID: 1, Quantity: 9999,
+		FromWarehouseID: 1, ToWarehouseID: 2, ProductID: 1, SkuID: skuID, Quantity: 9999,
 	}); err == nil {
 		t.Fatalf("expected insufficient stock error, got nil")
 	}
-	a, _ = invRepo.Get(testCtx(1, 1), 1, 1)
-	b, _ = invRepo.Get(testCtx(1, 1), 2, 1)
+	a, _ = invRepo.Get(testCtx(1, 1), 1, skuID, 1)
+	b, _ = invRepo.Get(testCtx(1, 1), 2, skuID, 1)
 	if a.Quantity != 70 || b.Quantity != 30 {
 		t.Fatalf("after failed transfer, must rollback: A=%d B=%d, want 70/30", a.Quantity, b.Quantity)
 	}
@@ -181,14 +209,15 @@ func TestInventoryTransferAtomic(t *testing.T) {
 func TestInventoryTransferSameWarehouse(t *testing.T) {
 	db := setupTestDB(t)
 	db.Create(&model.Warehouse{ID: 1, TenantID: 1, Name: "WH-A", Status: 1})
-	db.Create(&model.Product{ID: 1, TenantID: 1, Name: "P1", SKU: "P1", Price: 1})
+	skuID := seedProductWithSku(t, db, 1, 1, "SKU1")
 
 	invRepo := repository.NewInventoryRepositoryDB(db)
+	skuRepo := repository.NewProductSkuRepositoryDB(db)
 	svc := service.NewInventoryService(invRepo,
-		repository.NewWarehouseRepositoryDB(db), repository.NewProductRepositoryDB(db), repository.NewUserRepositoryDB(db))
+		repository.NewWarehouseRepositoryDB(db), repository.NewProductRepositoryDB(db), skuRepo, repository.NewUserRepositoryDB(db))
 
 	if err := svc.Transfer(testCtx(1, 1), &model.TransferRequest{
-		FromWarehouseID: 1, ToWarehouseID: 1, ProductID: 1, Quantity: 10,
+		FromWarehouseID: 1, ToWarehouseID: 1, ProductID: 1, SkuID: skuID, Quantity: 10,
 	}); err == nil {
 		t.Fatalf("expected error for same warehouse transfer")
 	}

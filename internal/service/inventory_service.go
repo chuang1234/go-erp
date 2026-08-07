@@ -13,25 +13,29 @@ import (
 
 var errInvalidQty = errors.New("变动数量无效")
 
-// InventoryView 库存展示（附带仓库名/商品名，方便前端表格直接渲染）
+// InventoryView 库存展示（附带仓库名/商品名/SKU，方便前端表格直接渲染）
 type InventoryView struct {
 	WarehouseID     int64  `json:"warehouseId"`
 	WarehouseName   string `json:"warehouseName"`
 	ProductID       int64  `json:"productId"`
 	ProductName     string `json:"productName"`
-	SKU             string `json:"sku"`
-	Quantity        int64  `json:"quantity"`        // 可用库存
-	LockedQuantity  int64  `json:"lockedQuantity"`  // 锁定（预留）库存
+	SkuID           int64  `json:"skuId"`
+	SkuCode         string `json:"skuCode"`
+	Specs           string `json:"specs"`
+	Quantity        int64  `json:"quantity"`       // 可用库存
+	LockedQuantity  int64  `json:"lockedQuantity"` // 锁定（预留）库存
 	UpdatedAt       string `json:"updatedAt"`
 }
 
-// InventoryHistoryView 库存流水展示（附带仓库名/商品名）
+// InventoryHistoryView 库存流水展示（附带仓库名/商品名/SKU）
 type InventoryHistoryView struct {
 	ID            int64  `json:"id"`
 	WarehouseID   int64  `json:"warehouseId"`
 	WarehouseName string `json:"warehouseName"`
 	ProductID     int64  `json:"productId"`
 	ProductName   string `json:"productName"`
+	SkuID         int64  `json:"skuId"`
+	SkuCode       string `json:"skuCode"`
 	ChangeType    string `json:"changeType"`
 	ChangeQty     int64  `json:"changeQty"`
 	BeforeQty     int64  `json:"beforeQty"`
@@ -50,6 +54,7 @@ type InventoryService struct {
 	repo         repository.InventoryRepository
 	warehouseRepo repository.WarehouseRepository
 	productRepo   repository.ProductRepository
+	skuRepo       repository.ProductSkuRepository
 	userRepo      repository.UserRepository
 }
 
@@ -57,25 +62,26 @@ func NewInventoryService(
 	repo repository.InventoryRepository,
 	warehouseRepo repository.WarehouseRepository,
 	productRepo repository.ProductRepository,
+	skuRepo repository.ProductSkuRepository,
 	userRepo repository.UserRepository,
 ) *InventoryService {
-	return &InventoryService{repo: repo, warehouseRepo: warehouseRepo, productRepo: productRepo, userRepo: userRepo}
+	return &InventoryService{repo: repo, warehouseRepo: warehouseRepo, productRepo: productRepo, skuRepo: skuRepo, userRepo: userRepo}
 }
 
 // StockIn 入库（手动增加库存）
-func (s *InventoryService) StockIn(c *gin.Context, warehouseID, productID, qty int64, remark string) error {
+func (s *InventoryService) StockIn(c *gin.Context, warehouseID, skuID, productID, qty int64, remark string) error {
 	if qty <= 0 {
 		return errInvalidQty
 	}
-	return s.repo.Adjust(c, warehouseID, productID, qty, model.InvChangeIn, model.InvRefManual, 0, remark)
+	return s.repo.Adjust(c, warehouseID, skuID, productID, qty, model.InvChangeIn, model.InvRefManual, 0, remark)
 }
 
 // Adjust 调整（盘盈/盘亏，可正可负）
-func (s *InventoryService) Adjust(c *gin.Context, warehouseID, productID, delta int64, remark string) error {
+func (s *InventoryService) Adjust(c *gin.Context, warehouseID, skuID, productID, delta int64, remark string) error {
 	if delta == 0 {
 		return errInvalidQty
 	}
-	return s.repo.Adjust(c, warehouseID, productID, delta, model.InvChangeAdjust, model.InvRefAdjust, 0, remark)
+	return s.repo.Adjust(c, warehouseID, skuID, productID, delta, model.InvChangeAdjust, model.InvRefAdjust, 0, remark)
 }
 
 // List 库存列表（附带名称）
@@ -87,18 +93,22 @@ func (s *InventoryService) List(c *gin.Context, q *model.ListInventoryQuery) ([]
 	views := make([]InventoryView, 0, len(list))
 	for _, inv := range list {
 		v := InventoryView{
-			WarehouseID:   inv.WarehouseID,
-			ProductID:     inv.ProductID,
-			Quantity:      inv.Quantity,
+			WarehouseID:    inv.WarehouseID,
+			ProductID:      inv.ProductID,
+			SkuID:          inv.SkuID,
+			Quantity:       inv.Quantity,
 			LockedQuantity: inv.LockedQuantity,
-			UpdatedAt:     inv.UpdatedAt.Format("2006-01-02 15:04:05"),
+			UpdatedAt:      inv.UpdatedAt.Format("2006-01-02 15:04:05"),
 		}
 		if w, _ := s.warehouseRepo.GetByID(c, inv.WarehouseID); w != nil {
 			v.WarehouseName = w.Name
 		}
 		if p, _ := s.productRepo.GetByID(c, inv.ProductID); p != nil {
 			v.ProductName = p.Name
-			v.SKU = p.SKU
+		}
+		if sku, _ := s.skuRepo.GetByID(c, inv.SkuID); sku != nil {
+			v.SkuCode = sku.SkuCode
+			v.Specs = sku.SpecSnapshot
 		}
 		views = append(views, v)
 	}
@@ -117,6 +127,7 @@ func (s *InventoryService) ListHistory(c *gin.Context, q *model.ListHistoryQuery
 			ID:           h.ID,
 			WarehouseID:  h.WarehouseID,
 			ProductID:    h.ProductID,
+			SkuID:        h.SkuID,
 			ChangeType:   h.ChangeType,
 			ChangeQty:    h.ChangeQty,
 			BeforeQty:    h.BeforeQty,
@@ -135,26 +146,30 @@ func (s *InventoryService) ListHistory(c *gin.Context, q *model.ListHistoryQuery
 		if p, _ := s.productRepo.GetByID(c, h.ProductID); p != nil {
 			v.ProductName = p.Name
 		}
+		if sku, _ := s.skuRepo.GetByID(c, h.SkuID); sku != nil {
+			v.SkuCode = sku.SkuCode
+		}
 		views = append(views, v)
 	}
 	return views, total, nil
 }
 
-// TransferHistoryView 调拨历史展示（附带仓库名/商品名）
+// TransferHistoryView 调拨历史展示（附带仓库名/商品名/SKU）
 type TransferHistoryView struct {
-	ID              int64  `json:"id"`
-	FromWarehouseID int64  `json:"fromWarehouseId"`
+	ID               int64  `json:"id"`
+	FromWarehouseID  int64  `json:"fromWarehouseId"`
 	FromWarehouseName string `json:"fromWarehouseName"`
-	ToWarehouseID   int64  `json:"toWarehouseId"`
-	ToWarehouseName string `json:"toWarehouseName"`
-	ProductID       int64  `json:"productId"`
-	ProductName     string `json:"productName"`
-	SKU             string `json:"sku"`
-	Quantity        int64  `json:"quantity"`
-	Remark          string `json:"remark"`
-	OperatorID      int64  `json:"operatorId"`
-	OperatorName    string `json:"operatorName"`
-	CreatedAt       string `json:"createdAt"`
+	ToWarehouseID    int64  `json:"toWarehouseId"`
+	ToWarehouseName  string `json:"toWarehouseName"`
+	ProductID        int64  `json:"productId"`
+	ProductName      string `json:"productName"`
+	SkuID            int64  `json:"skuId"`
+	SkuCode          string `json:"skuCode"`
+	Quantity         int64  `json:"quantity"`
+	Remark           string `json:"remark"`
+	OperatorID       int64  `json:"operatorId"`
+	OperatorName     string `json:"operatorName"`
+	CreatedAt        string `json:"createdAt"`
 }
 
 // Transfer 库存调拨（跨仓库转移，原子操作）：先写调拨单（拿到自增 ID），
@@ -189,6 +204,13 @@ func (s *InventoryService) Transfer(c *gin.Context, req *model.TransferRequest) 
 	if p == nil {
 		return errors.New("商品不存在")
 	}
+	sku, err := s.skuRepo.GetByID(c, req.SkuID)
+	if err != nil {
+		return err
+	}
+	if sku == nil || sku.ProductID != req.ProductID {
+		return errors.New("SKU 不存在或不属于该商品")
+	}
 	// 预取操作人姓名（事务外读取，避免事务内另开连接导致死锁；详见事务内禁止串库约定）
 	operatorName := ""
 	if cur, ok := context.GetCurrentUser(c); ok && cur.UserID > 0 {
@@ -202,6 +224,7 @@ func (s *InventoryService) Transfer(c *gin.Context, req *model.TransferRequest) 
 			FromWarehouseID: req.FromWarehouseID,
 			ToWarehouseID:   req.ToWarehouseID,
 			ProductID:       req.ProductID,
+			SkuID:           req.SkuID,
 			Quantity:        req.Quantity,
 			Remark:          req.Remark,
 			OperatorName:    operatorName,
@@ -210,12 +233,12 @@ func (s *InventoryService) Transfer(c *gin.Context, req *model.TransferRequest) 
 			return e
 		}
 		// 源仓减（可用库存不足会由 changeCore 报错并整体回滚）
-		if e := s.repo.AdjustTx(tx, c, req.FromWarehouseID, req.ProductID, -req.Quantity,
+		if e := s.repo.AdjustTx(tx, c, req.FromWarehouseID, req.SkuID, req.ProductID, -req.Quantity,
 			model.InvChangeTransfer, model.InvRefTransfer, tf.ID, "库存调拨转出"); e != nil {
 			return e
 		}
 		// 目标仓加
-		if e := s.repo.AdjustTx(tx, c, req.ToWarehouseID, req.ProductID, req.Quantity,
+		if e := s.repo.AdjustTx(tx, c, req.ToWarehouseID, req.SkuID, req.ProductID, req.Quantity,
 			model.InvChangeTransfer, model.InvRefTransfer, tf.ID, "库存调拨转入"); e != nil {
 			return e
 		}
@@ -223,7 +246,7 @@ func (s *InventoryService) Transfer(c *gin.Context, req *model.TransferRequest) 
 	})
 }
 
-// ListTransfers 调拨历史列表（附带仓库名/商品名）
+// ListTransfers 调拨历史列表（附带仓库名/商品名/SKU）
 func (s *InventoryService) ListTransfers(c *gin.Context, q *model.ListTransferQuery) ([]TransferHistoryView, int64, error) {
 	list, total, err := s.repo.ListTransfers(c, q)
 	if err != nil {
@@ -236,6 +259,7 @@ func (s *InventoryService) ListTransfers(c *gin.Context, q *model.ListTransferQu
 			FromWarehouseID: tf.FromWarehouseID,
 			ToWarehouseID:   tf.ToWarehouseID,
 			ProductID:       tf.ProductID,
+			SkuID:           tf.SkuID,
 			Quantity:        tf.Quantity,
 			Remark:          tf.Remark,
 			OperatorID:      tf.OperatorID,
@@ -250,7 +274,9 @@ func (s *InventoryService) ListTransfers(c *gin.Context, q *model.ListTransferQu
 		}
 		if p, _ := s.productRepo.GetByID(c, tf.ProductID); p != nil {
 			v.ProductName = p.Name
-			v.SKU = p.SKU
+		}
+		if sku, _ := s.skuRepo.GetByID(c, tf.SkuID); sku != nil {
+			v.SkuCode = sku.SkuCode
 		}
 		views = append(views, v)
 	}

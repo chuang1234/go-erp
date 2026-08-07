@@ -32,7 +32,6 @@ import type { PurchaseOrder, Product, Warehouse, Supplier, CreatePurchaseOrderRe
 import { useTranslation } from '@/i18n'
 import { SearchForm } from '@/components/SearchForm'
 import type { SearchField } from '@/components/SearchForm'
-import { formatProductPrice } from '@/utils/productEnums'
 import { buildOrder } from '@/utils/tableSort'
 import dayjs from 'dayjs'
 import './Purchase.less'
@@ -335,7 +334,7 @@ export default function Purchase() {
                         optionFilterProp="label"
                         options={products.map((p) => ({
                           value: p.id,
-                          label: `${p.name}（${formatProductPrice(p.price, p.currency)}）`,
+                          label: `${p.name}`,
                         }))}
                       />
                     </Form.Item>

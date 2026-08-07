@@ -8,7 +8,6 @@ import { INV_CHANGE_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
 import { SearchForm } from '@/components/SearchForm'
 import type { SearchField } from '@/components/SearchForm'
-import { formatProductPrice } from '@/utils/productEnums'
 import { buildOrder } from '@/utils/tableSort'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
@@ -145,7 +144,7 @@ export default function Inventory() {
 
   const columns: ColumnsType<InventoryView> = [
     { title: t('common.warehouse'), dataIndex: 'warehouseName', width: 140 },
-    { title: t('product.sku'), dataIndex: 'sku', width: 120 },
+    { title: t('product.sku'), dataIndex: 'skuCode', width: 120 },
     { title: t('common.product'), dataIndex: 'productName', width: 160 },
     {
       title: t('inventory.availableStock'),
@@ -249,7 +248,7 @@ export default function Inventory() {
             <Select
               showSearch
               optionFilterProp="label"
-              options={products.map((p) => ({ value: p.id, label: `${p.name}（${formatProductPrice(p.price, p.currency)}）` }))}
+              options={products.map((p) => ({ value: p.id, label: p.name }))}
             />
           </Form.Item>
           <Form.Item

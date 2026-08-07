@@ -34,7 +34,6 @@ import { SALES_REGIONS, ORDER_OP_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
 import { SearchForm } from '@/components/SearchForm'
 import type { SearchField } from '@/components/SearchForm'
-import { formatProductPrice } from '@/utils/productEnums'
 import { buildOrder } from '@/utils/tableSort'
 import dayjs from 'dayjs'
 import './Order.less'
@@ -430,7 +429,7 @@ export default function Order() {
                         optionFilterProp="label"
                         options={products.map((p) => ({
                           value: p.id,
-                          label: `${p.name}（${formatProductPrice(p.price, p.currency)}）`,
+                          label: `${p.name}`,
                         }))}
                       />
                     </Form.Item>

@@ -71,8 +71,8 @@ export default function Category() {
   const [filters, setFilters] = useState<Record<string, unknown>>({})
 
   const statusOptions: SearchField['options'] = [
-    { label: t('common.enabled'), value: 1 },
-    { label: t('common.disabled'), value: 0 },
+    { label: t('common.enabled'), value: 'enabled' },
+    { label: t('common.disabled'), value: 'disabled' },
   ]
 
   const fields: SearchField[] = [
@@ -105,7 +105,7 @@ export default function Category() {
 
   const filteredList = useMemo(() => {
     const name = filters.name as string | undefined
-    const status = filters.status as number | undefined
+    const status = filters.status as string | undefined
     const createdAtStart = filters.createdAtStart as string | undefined
     const createdAtEnd = filters.createdAtEnd as string | undefined
     const updatedAtStart = filters.updatedAtStart as string | undefined
@@ -130,7 +130,7 @@ export default function Category() {
   const openAdd = () => {
     setEditing(null)
     form.resetFields()
-    form.setFieldsValue({ status: 1, sort: 0, parentId: 0 })
+    form.setFieldsValue({ status: 'enabled', sort: 0, parentId: 0 })
     setModalOpen(true)
   }
 
@@ -191,7 +191,7 @@ export default function Category() {
       title: t('common.status'),
       dataIndex: 'status',
       width: 90,
-      render: (s: number) => (s === 1 ? <Tag color="green">{t('common.enabled')}</Tag> : <Tag color="red">{t('common.disabled')}</Tag>),
+      render: (s: string) => (s === 'enabled' ? <Tag color="green">{t('common.enabled')}</Tag> : <Tag color="red">{t('common.disabled')}</Tag>),
     },
     {
       title: t('common.createdAt'),
@@ -271,8 +271,8 @@ export default function Category() {
           </Form.Item>
           <Form.Item name="status" label={t('common.status')}>
             <Select>
-              <Select.Option value={1}>{t('common.enabled')}</Select.Option>
-              <Select.Option value={0}>{t('common.disabled')}</Select.Option>
+              <Select.Option value="enabled">{t('common.enabled')}</Select.Option>
+              <Select.Option value="disabled">{t('common.disabled')}</Select.Option>
             </Select>
           </Form.Item>
         </Form>

@@ -18,7 +18,6 @@ import type {
 import { useTranslation } from '@/i18n'
 import { SearchForm } from '@/components/SearchForm'
 import type { SearchField } from '@/components/SearchForm'
-import { formatProductPrice } from '@/utils/productEnums'
 import { buildOrder } from '@/utils/tableSort'
 import type { TablePaginationConfig } from 'antd/es/table'
 import './InventoryTransfer.less'
@@ -138,7 +137,7 @@ export default function InventoryTransfer() {
   }))
   const productOptions = products.map((p) => ({
     value: p.id,
-    label: `${p.name}（${formatProductPrice(p.price, p.currency)}）`,
+    label: `${p.name}`,
   }))
 
   const fields: SearchField[] = [
@@ -179,7 +178,7 @@ export default function InventoryTransfer() {
       render: (_: unknown, r: TransferHistoryView) => (
         <span>
           {r.productName}
-          {r.sku ? `（${r.sku}）` : ''}
+          {r.skuCode ? `（${r.skuCode}）` : ''}
         </span>
       ),
     },

@@ -45,3 +45,24 @@ export function formatProductPrice(price: number, currency?: string): string {
   const symbol = (currency && CURRENCY_SYMBOL[currency]) || '¥'
   return `${symbol}${price.toFixed(2)}`
 }
+
+// 商品（SPU/SKU）状态枚举：字符串 code，避免 int 零值陷阱。
+export const PRODUCT_STATUS = [
+  { code: 'on_sale', labelKey: 'product.statusOnSale', color: 'green' },
+  { code: 'off_shelf', labelKey: 'product.statusOffShelf', color: 'red' },
+  { code: 'draft', labelKey: 'product.statusDraft', color: 'default' },
+] as const
+
+export type ProductStatusCode = (typeof PRODUCT_STATUS)[number]['code']
+
+// 状态 code -> 展示标签
+export function statusLabel(t: (k: string) => string, code?: string): string {
+  const s = PRODUCT_STATUS.find((x) => x.code === code)
+  return s ? t(s.labelKey) : (code ?? '')
+}
+
+// 状态 code -> antd Tag 颜色
+export function statusColor(code?: string): string {
+  const s = PRODUCT_STATUS.find((x) => x.code === code)
+  return s ? s.color : 'default'
+}

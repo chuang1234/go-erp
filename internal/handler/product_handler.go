@@ -105,3 +105,116 @@ func (h *ProductHandler) Delete(c *gin.Context) {
 	}
 	response.OKWithMsg(c, "删除成功", nil)
 }
+
+// GetDetail 获取商品详情（含规格维度与 SKU 列表）
+// GET /api/v1/products/:id/detail
+func (h *ProductHandler) GetDetail(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.Fail(c, response.CodeBadRequest, "无效的 ID")
+		return
+	}
+	d, err := h.svc.GetDetail(c, id)
+	if err != nil {
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OK(c, d)
+}
+
+// AddSku 为商品新增一个 SKU
+// POST /api/v1/products/:id/skus
+func (h *ProductHandler) AddSku(c *gin.Context) {
+	productID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.Fail(c, response.CodeBadRequest, "无效的 ID")
+		return
+	}
+	var in model.AddSkuInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
+		return
+	}
+	sku, err := h.svc.AddSku(c, productID, &in)
+	if err != nil {
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OKWithMsg(c, "新增 SKU 成功", sku)
+}
+
+// UpdateSku 更新指定 SKU
+// PUT /api/v1/products/skus/:skuId
+func (h *ProductHandler) UpdateSku(c *gin.Context) {
+	skuID, err := strconv.ParseInt(c.Param("skuId"), 10, 64)
+	if err != nil {
+		response.Fail(c, response.CodeBadRequest, "无效的 SKU ID")
+		return
+	}
+	var in model.UpdateSkuInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
+		return
+	}
+	sku, err := h.svc.UpdateSku(c, skuID, &in)
+	if err != nil {
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OKWithMsg(c, "更新 SKU 成功", sku)
+}
+
+// DeleteSku 删除指定 SKU
+// DELETE /api/v1/products/skus/:skuId
+func (h *ProductHandler) DeleteSku(c *gin.Context) {
+	skuID, err := strconv.ParseInt(c.Param("skuId"), 10, 64)
+	if err != nil {
+		response.Fail(c, response.CodeBadRequest, "无效的 SKU ID")
+		return
+	}
+	if err := h.svc.DeleteSku(c, skuID); err != nil {
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OKWithMsg(c, "删除 SKU 成功", nil)
+}
+
+// AddSpec 为商品新增一个规格维度（含取值）
+// POST /api/v1/products/:id/specs
+func (h *ProductHandler) AddSpec(c *gin.Context) {
+	productID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.Fail(c, response.CodeBadRequest, "无效的 ID")
+		return
+	}
+	var in model.AddSpecInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.Fail(c, response.CodeBadRequest, "参数错误: "+err.Error())
+		return
+	}
+	spec, err := h.svc.AddSpec(c, productID, &in)
+	if err != nil {
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OKWithMsg(c, "新增规格成功", spec)
+}
+
+// DeleteSpec 删除 SPU 的某个规格维度（含取值）。
+func (h *ProductHandler) DeleteSpec(c *gin.Context) {
+	productID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.Fail(c, response.CodeBadRequest, "无效的 ID")
+		return
+	}
+	specID, err := strconv.ParseInt(c.Param("specId"), 10, 64)
+	if err != nil {
+		response.Fail(c, response.CodeBadRequest, "无效的规格 ID")
+		return
+	}
+	if err := h.svc.DeleteSpec(c, productID, specID); err != nil {
+		response.FailWithMsg(c, err.Error())
+		return
+	}
+	response.OKWithMsg(c, "删除规格成功", nil)
+}

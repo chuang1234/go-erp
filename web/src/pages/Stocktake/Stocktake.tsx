@@ -302,7 +302,7 @@ export default function Stocktake() {
   ]
 
   const itemColumns: ColumnsType<StocktakeItem> = [
-    { title: t('stocktake.sku'), dataIndex: 'productSku', width: 120 },
+    { title: t('stocktake.sku'), dataIndex: 'skuCode', width: 120 },
     { title: t('stocktake.product'), dataIndex: 'productName' },
     { title: t('stocktake.bookQty'), dataIndex: 'bookQty', width: 100 },
     {
@@ -478,7 +478,7 @@ export default function Stocktake() {
                 showSearch
                 optionFilterProp="label"
                 placeholder={t('stocktake.selectProducts')}
-                options={products.map((p) => ({ value: p.id, label: `${p.sku || ''} ${p.name}`.trim() }))}
+                options={products.map((p) => ({ value: p.id, label: p.name }))}
               />
             </Form.Item>
           ) : (
@@ -589,7 +589,7 @@ export default function Stocktake() {
               showSearch
               optionFilterProp="label"
               placeholder={t('stocktake.selectProduct')}
-              options={products.map((p) => ({ value: p.id, label: `${p.sku || ''} ${p.name}`.trim() }))}
+              options={products.map((p) => ({ value: p.id, label: p.name }))}
             />
           </Form.Item>
           <Form.Item name="remark" label={t('stocktake.remark')}>

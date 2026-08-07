@@ -50,8 +50,11 @@ type PurchaseOrderItem struct {
 	ID              int64     `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
 	TenantID        int64     `json:"tenantId" gorm:"index;comment:租户ID(多租户隔离)"`
 	PurchaseOrderID int64     `json:"purchaseOrderId" gorm:"index;comment:采购单ID"`
-	ProductID       int64     `json:"productId" gorm:"index;comment:商品ID"`
-	ProductName     string    `json:"productName" gorm:"size:100;comment:建单时商品名快照"`
+	ProductID       int64     `json:"productId" gorm:"index;comment:商品(SPU)ID"`
+	SkuID           int64     `json:"skuId" gorm:"index;comment:SKU ID"`
+	SkuCode         string    `json:"skuCode" gorm:"size:50;comment:SKU编码快照"`
+	Specs           string    `json:"specs" gorm:"size:500;comment:规格组合快照JSON"`
+	ProductName     string    `json:"productName" gorm:"size:100;comment:建单时商品名(SPU)快照"`
 	Quantity        int64     `json:"quantity"`
 	UnitPrice       float64   `json:"unitPrice" gorm:"type:decimal(12,2);default:0;comment:采购单价"`
 	Amount          float64   `json:"amount" gorm:"type:decimal(12,2);default:0;comment:明细金额"`
@@ -61,6 +64,7 @@ type PurchaseOrderItem struct {
 // PurchaseOrderItemInput 创建采购单时的明细输入
 type PurchaseOrderItemInput struct {
 	ProductID int64   `json:"productId" binding:"required"`
+	SkuID     int64   `json:"skuId" binding:"required"`
 	Quantity  int64   `json:"quantity" binding:"required,min=1"`
 	UnitPrice float64 `json:"unitPrice" binding:"required,min=0"` // 采购单价（用于金额计算，不参与库存扣减）
 }

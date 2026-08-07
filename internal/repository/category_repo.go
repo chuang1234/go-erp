@@ -43,7 +43,7 @@ func (r *categoryRepositoryDB) GetByID(c *gin.Context, id int64) (*model.Categor
 }
 
 func (r *categoryRepositoryDB) Update(c *gin.Context, cat *model.Category) error {
-	return r.db.WithContext(c).Model(cat).Updates(cat).Error
+	return r.db.WithContext(c).Model(cat).Select("*").Updates(cat).Error
 }
 
 func (r *categoryRepositoryDB) Delete(c *gin.Context, id int64) error {

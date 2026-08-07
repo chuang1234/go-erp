@@ -45,14 +45,16 @@ type Stocktake struct {
 	DeletedAt     gorm.DeletedAt `json:"-" gorm:"index;comment:软删除时间"`
 }
 
-// StocktakeItem 盘点明细（一行一个商品：账面数 vs 实盘数）
+// StocktakeItem 盘点明细（一行一个 SKU：账面数 vs 实盘数）
 type StocktakeItem struct {
 	ID          int64          `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
 	TenantID    int64          `json:"tenantId" gorm:"index;not null;comment:租户ID(多租户隔离)"`
 	StocktakeID int64          `json:"stocktakeId" gorm:"index;not null;comment:盘点单ID"`
-	ProductID   int64          `json:"productId" gorm:"index;not null;comment:商品ID"`
-	ProductName string         `json:"productName" gorm:"size:100;comment:商品名快照"`
-	ProductSKU  string         `json:"productSku" gorm:"size:50;comment:商品SKU快照"`
+	ProductID   int64          `json:"productId" gorm:"index;not null;comment:商品(SPU)ID"`
+	SkuID       int64          `json:"skuId" gorm:"index;not null;comment:SKU ID"`
+	ProductName string         `json:"productName" gorm:"size:100;comment:商品名(SPU)快照"`
+	SkuCode     string         `json:"skuCode" gorm:"size:50;comment:SKU编码快照"`
+	Specs       string         `json:"specs" gorm:"size:500;comment:规格组合快照JSON"`
 	Unit        string         `json:"unit" gorm:"size:10;comment:单位快照"`
 	BookQty     int64          `json:"bookQty" gorm:"default:0;comment:账面数量(建单时在库快照=可用+锁定)"`
 	PhysicalQty int64          `json:"physicalQty" gorm:"default:0;comment:实盘数量"`
@@ -73,18 +75,18 @@ type StocktakeDetail struct {
 // ---------- 请求 ----------
 
 // CreateStocktakeRequest 创建盘点单。
-// ProductIDs 为空表示「全仓盘点」：按当前库存快照自动生成全部明细；
-// 非空表示「抽盘」：只针对指定商品生成明细（不在库存表中的商品账面数按 0 处理）。
+// SkuIDs 为空表示「全仓盘点」：按当前 SKU 库存快照自动生成全部明细；
+// 非空表示「抽盘」：只针对指定 SKU 生成明细（不在库存表中的 SKU 账面数按 0 处理）。
 type CreateStocktakeRequest struct {
 	WarehouseID int64   `json:"warehouseId" binding:"required"`
-	ProductIDs  []int64 `json:"productIds"`
+	SkuIDs      []int64 `json:"skuIds"`
 	Remark      string  `json:"remark"`
 }
 
-// AddStocktakeItemRequest 手动补一条盘点明细（漏盘商品）
+// AddStocktakeItemRequest 手动补一条盘点明细（漏盘 SKU）
 type AddStocktakeItemRequest struct {
-	ProductID int64  `json:"productId" binding:"required"`
-	Remark    string `json:"remark"`
+	SkuID  int64  `json:"skuId" binding:"required"`
+	Remark string `json:"remark"`
 }
 
 // RecordStocktakeItemRequest 录入某条明细的实盘数量

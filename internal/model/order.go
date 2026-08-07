@@ -75,13 +75,16 @@ type OrderListQuery struct {
 	UpdatedAtEnd   string `form:"updatedAtEnd"`
 }
 
-// OrderItem 订单明细（快照商品价格）
+// OrderItem 订单明细（快照 SKU 价格与规格）
 type OrderItem struct {
 	ID          int64     `json:"id" gorm:"primaryKey;autoIncrement;comment:主键"`
 	TenantID    int64     `json:"tenantId" gorm:"index;comment:租户ID(多租户隔离)"`
 	OrderID     int64     `json:"orderId" gorm:"index;comment:订单ID"`
-	ProductID   int64     `json:"productId" gorm:"index;comment:商品ID"`
-	ProductName string    `json:"productName" gorm:"size:100;comment:下单时商品名快照"`
+	ProductID   int64     `json:"productId" gorm:"index;comment:商品(SPU)ID"`
+	SkuID       int64     `json:"skuId" gorm:"index;comment:SKU ID"`
+	SkuCode     string    `json:"skuCode" gorm:"size:50;comment:SKU编码快照"`
+	Specs       string    `json:"specs" gorm:"size:500;comment:规格组合快照JSON"`
+	ProductName string    `json:"productName" gorm:"size:100;comment:下单时商品名(SPU)快照"`
 	Quantity    int64     `json:"quantity"`
 	UnitPrice   float64   `json:"unitPrice" gorm:"type:decimal(12,2);default:0;comment:下单时单价快照"`
 	Amount      float64   `json:"amount" gorm:"type:decimal(12,2);default:0;comment:明细金额"`
@@ -91,6 +94,7 @@ type OrderItem struct {
 // OrderItemInput 创建订单时的明细输入
 type OrderItemInput struct {
 	ProductID int64 `json:"productId" binding:"required"`
+	SkuID     int64 `json:"skuId" binding:"required"`
 	Quantity  int64 `json:"quantity" binding:"required,min=1"`
 }
 

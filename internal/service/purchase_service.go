@@ -20,6 +20,7 @@ type PurchaseService struct {
 	supplierRepo  repository.SupplierRepository
 	warehouseRepo repository.WarehouseRepository
 	productRepo   repository.ProductRepository
+	skuRepo       repository.ProductSkuRepository
 	inventoryRepo repository.InventoryRepository
 }
 
@@ -28,6 +29,7 @@ func NewPurchaseService(
 	supplierRepo repository.SupplierRepository,
 	warehouseRepo repository.WarehouseRepository,
 	productRepo repository.ProductRepository,
+	skuRepo repository.ProductSkuRepository,
 	inventoryRepo repository.InventoryRepository,
 ) *PurchaseService {
 	return &PurchaseService{
@@ -35,6 +37,7 @@ func NewPurchaseService(
 		supplierRepo:  supplierRepo,
 		warehouseRepo: warehouseRepo,
 		productRepo:   productRepo,
+		skuRepo:       skuRepo,
 		inventoryRepo: inventoryRepo,
 	}
 }
@@ -93,9 +96,19 @@ func (s *PurchaseService) Create(c *gin.Context, req *model.CreatePurchaseOrderR
 		if p == nil {
 			return nil, fmt.Errorf("商品不存在: id=%d", it.ProductID)
 		}
+		sku, err := s.skuRepo.GetByID(c, it.SkuID)
+		if err != nil {
+			return nil, err
+		}
+		if sku == nil || sku.ProductID != it.ProductID {
+			return nil, fmt.Errorf("SKU 不存在或不属于该商品: product=%d sku=%d", it.ProductID, it.SkuID)
+		}
 		amount := it.UnitPrice * float64(it.Quantity)
 		items = append(items, model.PurchaseOrderItem{
 			ProductID:   p.ID,
+			SkuID:       sku.ID,
+			SkuCode:     sku.SkuCode,
+			Specs:       sku.SpecSnapshot,
 			ProductName: p.Name,
 			Quantity:    it.Quantity,
 			UnitPrice:   it.UnitPrice,
@@ -153,9 +166,9 @@ func (s *PurchaseService) Confirm(c *gin.Context, id int64) (*model.PurchaseOrde
 		}
 		// 已抢到锁，逐条入库（与状态更新同一事务；任一失败整体回滚，后续重试安全）
 		for _, it := range po.Items {
-			if e := s.inventoryRepo.AdjustTx(tx, c, po.WarehouseID, it.ProductID, it.Quantity,
+			if e := s.inventoryRepo.AdjustTx(tx, c, po.WarehouseID, it.SkuID, it.ProductID, it.Quantity,
 				model.InvChangeIn, model.InvRefPurchase, po.ID, "采购入库"); e != nil {
-				return fmt.Errorf("入库失败（商品 %d）：%w", it.ProductID, e)
+				return fmt.Errorf("入库失败（商品 %d SKU %d）：%w", it.ProductID, it.SkuID, e)
 			}
 		}
 		return nil

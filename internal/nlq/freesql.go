@@ -32,6 +32,7 @@ var allowedTables = map[string]bool{
 	"purchase_orders":      true,
 	"purchase_order_items": true,
 	"product_warehouses":   true,
+	"product_skus":         true,
 	"order_histories":      true,
 	"inventory_transfers":  true,
 	"users":                true,
@@ -54,6 +55,7 @@ var tenantTables = map[string]bool{
 	"purchase_order_items": true,
 	"order_histories":      true,
 	"inventory_transfers":  true,
+	"product_skus":         true,
 	"users":                true,
 }
 
@@ -155,16 +157,16 @@ const sqlSystemPromptBase = `你是一个 ERP 数据分析助手，负责把用�
 SELECT SUM(o.total_amount) AS sales FROM orders o WHERE o.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01')
 
 用户：库存有哪些预警？
-SELECT p.sku, p.name, w.name AS warehouse, i.quantity, p.warning_threshold FROM inventories i JOIN products p ON p.id = i.product_id JOIN warehouses w ON w.id = i.warehouse_id WHERE p.tenant_id = __TID__ AND p.warning_threshold > 0 AND i.quantity <= p.warning_threshold
+SELECT sk.sku_code AS sku, p.name, w.name AS warehouse, i.quantity, sk.warning_threshold FROM inventories i JOIN product_skus sk ON sk.id = i.sku_id JOIN products p ON p.id = sk.product_id JOIN warehouses w ON w.id = i.warehouse_id WHERE p.tenant_id = __TID__ AND sk.warning_threshold > 0 AND i.quantity <= sk.warning_threshold
 
 用户：各仓库库存总量是多少？
 SELECT w.name AS warehouse, SUM(i.quantity) AS total_qty FROM inventories i JOIN warehouses w ON w.id = i.warehouse_id WHERE w.tenant_id = __TID__ GROUP BY w.id, w.name
 
 用户：当前有多少 SKU？
-SELECT COUNT(*) AS sku_count FROM products WHERE tenant_id = __TID__
+SELECT COUNT(*) AS sku_count FROM product_skus WHERE tenant_id = __TID__
 
 用户：笔记本的库存变动是谁操作的？
-SELECT ih.change_type, p.sku, p.name, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC
+SELECT ih.change_type, sk.sku_code AS sku, p.name, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN product_skus sk ON sk.id = ih.sku_id JOIN products p ON p.id = sk.product_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC
 
 用户：某订单（订单号如 SO2024XXXX）的修改记录有哪些？
 SELECT oh.order_no, oh.op_type, oh.op_by_name, oh.remark, oh.created_at FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'SO2024XXXX' ORDER BY oh.created_at DESC
@@ -176,7 +178,7 @@ SELECT oh.order_no, oh.op_by_name, oh.remark, oh.created_at FROM order_histories
 SELECT oh.created_at AS 时间, CONCAT(JSON_UNQUOTE(JSON_EXTRACT(NULLIF(before, ''), '$.status')), ' -> ', JSON_UNQUOTE(JSON_EXTRACT(NULLIF(after, ''), '$.status'))) AS 状态变更, u.name AS 操作者 FROM order_histories oh LEFT JOIN users u ON u.id = oh.op_by WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO2026XXXX' ORDER BY oh.created_at ASC
 
 用户：Top 10 销量最高的商品（本月）
-SELECT p.sku, p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.tenant_id = __TID__ AND p.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01') GROUP BY p.id, p.sku, p.name ORDER BY total_sales_quantity DESC LIMIT 10
+SELECT p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.tenant_id = __TID__ AND p.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01') GROUP BY p.id, p.name ORDER BY total_sales_quantity DESC LIMIT 10
 
 __VER_CLAUSE_CATEX__
 
@@ -187,12 +189,12 @@ SELECT it.id AS 调拨单号, p.name AS 商品, fw.name AS 源仓库, tw.name AS
 SELECT it.id AS 调拨单号, fw.name AS 源仓库, tw.name AS 目标仓库, it.quantity, it.remark, it.operator_name, it.created_at FROM inventory_transfers it JOIN products p ON p.id = it.product_id JOIN warehouses fw ON fw.id = it.from_warehouse_id JOIN warehouses tw ON tw.id = it.to_warehouse_id WHERE it.tenant_id = __TID__ AND p.name LIKE '%笔记本%' ORDER BY it.created_at DESC
 
 用户：各商品的单价与货币单位是多少？
-SELECT p.sku, p.name, p.price, p.currency FROM products p WHERE p.tenant_id = __TID__
+SELECT sk.sku_code AS sku, p.name, sk.price, sk.currency FROM products p JOIN product_skus sk ON sk.product_id = p.id AND sk.tenant_id = __TID__ WHERE p.tenant_id = __TID__
 
 用户：不同货币单位的商品分别有多少？（按 currency 枚举 code 分组）
-SELECT p.currency, COUNT(*) AS product_count FROM products p WHERE p.tenant_id = __TID__ GROUP BY p.currency
+SELECT sk.currency, COUNT(*) AS product_count FROM product_skus sk WHERE sk.tenant_id = __TID__ GROUP BY sk.currency
 
-术语说明：SKU 就是商品的货号/编码；询问"有多少 SKU"、"SKU 数量"时，等价于统计 products（商品）表的数量。
+术语说明：SPU 是「同款商品」聚合（名称/分类/品牌/单位等共性），SKU 是「具体可卖单元」，货号 sku_code、价格 price、货币 currency、安全库存 warning_threshold 都落在 product_skus 表；库存 inventories 现在按（仓库+sku）记录。询问"有多少 SKU"、"SKU 数量"等价于统计 product_skus 表；询问"有多少商品"统计 products 表。
 __VER_CLAUSE_CATTERM__
 
 重要：普通的业务分析问题（销售、库存、采购、商品/SKU、客户、供应商、仓库、目录、以及关联 users 取操作员姓名等）都应尽量生成 SQL 来回答，不要输出 CANNOT。只有当问题明确需要查询 tenants 等被禁止的表，或确实无法用单条 SELECT 表达时，才输出一行：-- CANNOT`
@@ -205,7 +207,7 @@ func (s *Service) sqlSystemPrompt() string {
 	clause1 := "本系统使用 MySQL 5.7，【不支持 CTE（WITH 子句）】，也禁止派生表（FROM (SELECT ...) 别名）、禁止多条语句（用分号分隔或连续出现多个 SELECT）。所有多表统计必须用 JOIN 在【同一条】SELECT 内完成。"
 	clause8 := "本系统使用 MySQL 5.7，【不支持 -> / ->> JSON 箭头运算符】（很多 5.7 部署版本会直接报 SQL 语法错误）。若需从 JSON 类型列（如 order_histories 的 before/after/changes，以及任何 JSON 文本列）中提取某个成员，必须使用 JSON_EXTRACT(col, '$.path')（返回带引号的 JSON 字符串）或 JSON_UNQUOTE(JSON_EXTRACT(col, '$.path'))（返回去引号纯文本）。禁止写 col->>'$.x' 或 col->'$.x' 这种箭头语法。"
 	catEx := `用户：查询书籍类商品（分类可能有多级父子，需向上追溯父级目录；MySQL 5.7 不支持递归 CTE，显式 LEFT JOIN 逐层向上，本示例覆盖到 5 级，更深请继续 LEFT JOIN c_p5 并加入 OR）
-SELECT p.sku, p.name, c.name AS category,
+SELECT p.name, c.name AS category,
        COALESCE(c_p1.name, '') AS parent_category,
        COALESCE(c_p2.name, '') AS grandparent_category,
        COALESCE(c_p3.name, '') AS level3_category,
@@ -223,7 +225,7 @@ WHERE (c.name LIKE '%书籍%' OR c.name LIKE '%book%' OR c.name LIKE '%图书%'
        OR c_p4.name LIKE '%书籍%' OR c_p4.name LIKE '%book%' OR c_p4.name LIKE '%图书%')
 
 用户：查询非书籍类商品（即排除书籍及其子分类下的商品；注意顶级分类的父级 name 为 NULL，且层级可能很深）
-SELECT p.sku, p.name, c.name AS category
+SELECT p.name, c.name AS category
 FROM products p
 JOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__
 LEFT JOIN categories c_p1 ON c_p1.id = c.parent_id AND c_p1.tenant_id = __TID__
@@ -249,7 +251,7 @@ WITH RECURSIVE book_cats AS (
     SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id
     WHERE c.tenant_id = __TID__
 )
-SELECT p.sku, p.name, c.name AS category
+SELECT p.name, c.name AS category
 FROM products p
 JOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__
 WHERE p.tenant_id = __TID__ AND p.category_id IN (SELECT id FROM book_cats)
@@ -262,7 +264,7 @@ WITH RECURSIVE book_cats AS (
     SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id
     WHERE c.tenant_id = __TID__
 )
-SELECT p.sku, p.name, c.name AS category
+SELECT p.name, c.name AS category
 FROM products p
 JOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__
 WHERE p.tenant_id = __TID__ AND p.category_id NOT IN (SELECT id FROM book_cats)`

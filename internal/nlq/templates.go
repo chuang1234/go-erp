@@ -61,11 +61,12 @@ var templates = []QueryTemplate{
 	{
 		ID:          "low_stock",
 		Description: "低于安全库存的在售商品（可用库存 < 阈值）",
-		SQL: `SELECT p.name AS product, p.sku AS sku, COALESCE(SUM(i.quantity),0) AS available, p.warning_threshold AS threshold
-		      FROM products p JOIN inventories i ON i.product_id = p.id AND i.tenant_id = p.tenant_id
-		      WHERE p.tenant_id = ? AND p.status = 1 AND p.warning_threshold > 0
-		      GROUP BY p.id, p.name, p.sku, p.warning_threshold
-		      HAVING COALESCE(SUM(i.quantity),0) < p.warning_threshold
+		SQL: `SELECT p.name AS product, sk.sku_code AS sku, COALESCE(SUM(i.quantity),0) AS available, sk.warning_threshold AS threshold
+		      FROM products p JOIN product_skus sk ON sk.product_id = p.id AND sk.tenant_id = p.tenant_id
+		      JOIN inventories i ON i.sku_id = sk.id AND i.tenant_id = p.tenant_id
+		      WHERE p.tenant_id = ? AND p.status = 'on_sale' AND sk.status = 'on_sale' AND sk.warning_threshold > 0
+		      GROUP BY p.id, p.name, sk.sku_code, sk.warning_threshold
+		      HAVING COALESCE(SUM(i.quantity),0) < sk.warning_threshold
 		      ORDER BY available ASC LIMIT 50`,
 	},
 	{
@@ -122,14 +123,15 @@ var templates = []QueryTemplate{
 	{
 		ID:          "product_price_currency",
 		Description: "各商品的单价与货币单位（price 配 currency 货币枚举 code）",
-		SQL: `SELECT p.sku, p.name, p.price, p.currency, p.unit
-		      FROM products p WHERE p.tenant_id = ? ORDER BY p.id LIMIT ?`,
+		SQL: `SELECT sk.sku_code AS sku, p.name AS product, sk.price, sk.currency, p.unit
+		      FROM products p JOIN product_skus sk ON sk.product_id = p.id AND sk.tenant_id = p.tenant_id
+		      WHERE p.tenant_id = ? ORDER BY p.id, sk.id LIMIT ?`,
 		Params: []ParamSpec{{Name: "limit", Type: ParamInt, Required: false, Default: 50, Prompt: "取前几条，默认 50"}},
 	},
 	{
 		ID:          "currency_distribution",
 		Description: "不同货币单位的商品数量分布（按 currency 枚举 code 分组）",
-		SQL:         `SELECT p.currency, COUNT(*) AS product_count FROM products p WHERE p.tenant_id = ? GROUP BY p.currency`,
+		SQL:         `SELECT sk.currency, COUNT(*) AS product_count FROM product_skus sk WHERE sk.tenant_id = ? GROUP BY sk.currency`,
 	},
 	{
 		ID:          "overview",

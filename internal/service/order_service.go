@@ -16,10 +16,11 @@ import (
 	"whalecloud/go-webapp/pkg/logger"
 )
 
-// OrderService 订单业务逻辑（按租户隔离，创建时快照商品价格，库存随状态机流转）
+// OrderService 订单业务逻辑（按租户隔离，创建时快照 SKU 价格，库存随状态机流转）
 type OrderService struct {
 	orderRepo     repository.OrderRepository
 	productRepo   repository.ProductRepository
+	skuRepo       repository.ProductSkuRepository
 	warehouseRepo repository.WarehouseRepository
 	inventoryRepo repository.InventoryRepository
 	customerRepo  repository.CustomerRepository
@@ -29,6 +30,7 @@ type OrderService struct {
 func NewOrderService(
 	orderRepo repository.OrderRepository,
 	productRepo repository.ProductRepository,
+	skuRepo repository.ProductSkuRepository,
 	warehouseRepo repository.WarehouseRepository,
 	inventoryRepo repository.InventoryRepository,
 	customerRepo repository.CustomerRepository,
@@ -37,6 +39,7 @@ func NewOrderService(
 	return &OrderService{
 		orderRepo:     orderRepo,
 		productRepo:   productRepo,
+		skuRepo:       skuRepo,
 		warehouseRepo: warehouseRepo,
 		inventoryRepo: inventoryRepo,
 		customerRepo:  customerRepo,
@@ -104,7 +107,14 @@ func (s *OrderService) Create(c *gin.Context, req *model.CreateOrderRequest) (*m
 		if p == nil {
 			return nil, fmt.Errorf("商品不存在: id=%d", it.ProductID)
 		}
-		inv, err := s.inventoryRepo.Get(c, req.WarehouseID, it.ProductID)
+		sku, err := s.skuRepo.GetByID(c, it.SkuID)
+		if err != nil {
+			return nil, err
+		}
+		if sku == nil || sku.ProductID != it.ProductID {
+			return nil, fmt.Errorf("SKU 不存在或不属于该商品: product=%d sku=%d", it.ProductID, it.SkuID)
+		}
+		inv, err := s.inventoryRepo.Get(c, req.WarehouseID, it.SkuID, it.ProductID)
 		if err != nil {
 			return nil, err
 		}
@@ -113,14 +123,17 @@ func (s *OrderService) Create(c *gin.Context, req *model.CreateOrderRequest) (*m
 			available = inv.Quantity
 		}
 		if available < it.Quantity {
-			return nil, fmt.Errorf("可用库存不足：商品「%s」在该仓库仅剩 %d，需 %d", p.Name, available, it.Quantity)
+			return nil, fmt.Errorf("可用库存不足：商品「%s」(SKU %s) 在该仓库仅剩 %d，需 %d", p.Name, sku.SkuCode, available, it.Quantity)
 		}
-		amount := p.Price * float64(it.Quantity)
+		amount := sku.Price * float64(it.Quantity)
 		items = append(items, model.OrderItem{
 			ProductID:   p.ID,
+			SkuID:       sku.ID,
+			SkuCode:     sku.SkuCode,
+			Specs:       sku.SpecSnapshot,
 			ProductName: p.Name,
 			Quantity:    it.Quantity,
-			UnitPrice:   p.Price,
+			UnitPrice:   sku.Price,
 			Amount:      amount,
 			CreatedAt:   now,
 		})
@@ -185,13 +198,13 @@ func (s *OrderService) UpdateStatus(c *gin.Context, id int64, status string) (*m
 			var e error
 			switch {
 			case o.Status == model.OrderStatusPending && status == model.OrderStatusPaid:
-				e = s.inventoryRepo.ReserveTx(tx, c, o.WarehouseID, it.ProductID, it.Quantity, o.ID, "订单确认-预留库存")
+				e = s.inventoryRepo.ReserveTx(tx, c, o.WarehouseID, it.SkuID, it.ProductID, it.Quantity, o.ID, "订单确认-预留库存")
 			case o.Status == model.OrderStatusPaid && status == model.OrderStatusShipped:
-				e = s.inventoryRepo.ShipOutTx(tx, c, o.WarehouseID, it.ProductID, it.Quantity, o.ID, "订单发货-出库")
+				e = s.inventoryRepo.ShipOutTx(tx, c, o.WarehouseID, it.SkuID, it.ProductID, it.Quantity, o.ID, "订单发货-出库")
 			case o.Status == model.OrderStatusPaid && status == model.OrderStatusCancelled:
-				e = s.inventoryRepo.ReleaseTx(tx, c, o.WarehouseID, it.ProductID, it.Quantity, o.ID, "订单取消-释放预留")
+				e = s.inventoryRepo.ReleaseTx(tx, c, o.WarehouseID, it.SkuID, it.ProductID, it.Quantity, o.ID, "订单取消-释放预留")
 			case (o.Status == model.OrderStatusShipped || o.Status == model.OrderStatusCompleted) && status == model.OrderStatusReturned:
-				e = s.inventoryRepo.RestockTx(tx, c, o.WarehouseID, it.ProductID, it.Quantity, o.ID, "订单退货-回补入库")
+				e = s.inventoryRepo.RestockTx(tx, c, o.WarehouseID, it.SkuID, it.ProductID, it.Quantity, o.ID, "订单退货-回补入库")
 			}
 			if e != nil {
 				return e

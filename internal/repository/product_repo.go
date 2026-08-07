@@ -56,7 +56,7 @@ func (r *productRepositoryDB) ListByIDs(c *gin.Context, ids []int64) ([]model.Pr
 }
 
 func (r *productRepositoryDB) Update(c *gin.Context, p *model.Product) error {
-	return r.db.WithContext(c).Model(p).Updates(p).Error
+	return r.db.WithContext(c).Model(p).Select("*").Updates(p).Error
 }
 
 func (r *productRepositoryDB) Delete(c *gin.Context, id int64) error {
@@ -73,30 +73,15 @@ func (r *productRepositoryDB) List(c *gin.Context, q *model.ProductListQuery) ([
 	if q.Name != "" {
 		db = db.Where("name LIKE ?", "%"+q.Name+"%")
 	}
-	if q.SKU != "" {
-		db = db.Where("sku LIKE ?", "%"+q.SKU+"%")
-	}
 	if q.CategoryID != nil {
 		db = db.Where("category_id = ?", *q.CategoryID)
 	}
-	if q.Status != nil {
+	if q.Status != nil && *q.Status != "" {
 		db = db.Where("status = ?", *q.Status)
 	}
 	if q.WarehouseID != nil && *q.WarehouseID > 0 {
 		db = db.Joins("JOIN product_warehouses pw ON pw.product_id = products.id AND pw.warehouse_id = ? AND pw.tenant_id = ?",
 			*q.WarehouseID, context.TenantID(c))
-	}
-	if q.CreatedAtStart != "" {
-		db = db.Where("DATE(created_at) >= ?", q.CreatedAtStart)
-	}
-	if q.CreatedAtEnd != "" {
-		db = db.Where("DATE(created_at) <= ?", q.CreatedAtEnd)
-	}
-	if q.UpdatedAtStart != "" {
-		db = db.Where("DATE(updated_at) >= ?", q.UpdatedAtStart)
-	}
-	if q.UpdatedAtEnd != "" {
-		db = db.Where("DATE(updated_at) <= ?", q.UpdatedAtEnd)
 	}
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err

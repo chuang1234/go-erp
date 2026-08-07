@@ -35,13 +35,13 @@ func (h *InventoryHandler) StockIn(c *gin.Context) {
 		ct = model.InvChangeIn
 	}
 	if ct == model.InvChangeIn {
-		if err := h.svc.StockIn(c, req.WarehouseID, req.ProductID, req.Quantity, req.Remark); err != nil {
+		if err := h.svc.StockIn(c, req.WarehouseID, req.SkuID, req.ProductID, req.Quantity, req.Remark); err != nil {
 			logger.Error("入库失败: %v", err)
 			response.FailWithMsg(c, err.Error())
 			return
 		}
 	} else {
-		if err := h.svc.Adjust(c, req.WarehouseID, req.ProductID, req.Quantity, req.Remark); err != nil {
+		if err := h.svc.Adjust(c, req.WarehouseID, req.SkuID, req.ProductID, req.Quantity, req.Remark); err != nil {
 			logger.Error("调整库存失败: %v", err)
 			response.FailWithMsg(c, err.Error())
 			return

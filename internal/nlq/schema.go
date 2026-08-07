@@ -36,4 +36,4 @@ const SchemaDescription = `数据库（MySQL）主要表与字段说明（均已
 所有查询都已由系统自动限定当前租户（tenant_id = 当前登录租户），不会跨租户。`
 
 // schemaNote 简短提示，嵌入到路由/汇总 prompt。
-const schemaNote = "附：数据库主要表含 tenants/users/customers/suppliers/warehouses/categories/products/inventories/inventory_histories/inventory_transfers/orders/order_items/purchase_orders/purchase_order_items/order_histories；所有数据按 tenant_id 隔离，金额用 decimal（products.price 配 currency 货币单位），订单状态含 paid/shipped/completed 等。"
+const schemaNote = "附：数据库主要表含 tenants/users/customers/suppliers/warehouses/categories/products/product_skus/inventories/inventory_histories/inventory_transfers/orders/order_items/purchase_orders/purchase_order_items/order_histories；所有数据按 tenant_id 隔离。商品采用 SPU（products，含名称/分类/品牌/单位等共性）+ SKU（product_skus，含货号 sku_code、价格 price、货币 currency、安全库存 warning_threshold）两级模型，库存 inventories 按（仓库+sku）记录，金额用 decimal（product_skus.price 配 currency 货币单位），订单状态含 paid/shipped/completed 等。"

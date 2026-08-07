@@ -245,7 +245,7 @@ func (h *StocktakeHandler) Export(c *gin.Context) {
 		rows = append(rows, []string{
 			detail.Code,
 			detail.WarehouseName,
-			it.ProductSKU,
+			it.SkuCode,
 			it.ProductName,
 			it.Unit,
 			strconv.FormatInt(it.BookQty, 10),

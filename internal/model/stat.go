@@ -31,11 +31,12 @@ type DashboardStats struct {
 	MonthLabel string `json:"monthLabel"` // 形如 "2026年07月"
 }
 
-// LowStockItem 库存预警明细
+// LowStockItem 库存预警明细（按 SKU 维度，安全库存已下沉到 SKU）
 type LowStockItem struct {
 	ProductID        int64  `json:"productId"`
-	Name             string `json:"name"`
-	SKU              string `json:"sku"`
+	SkuID            int64  `json:"skuId"`
+	Name             string `json:"name"`     // 商品(SPU)名称
+	SkuCode          string `json:"skuCode"`  // SKU 编码
 	AvailableStock   int64  `json:"availableStock"`   // 可用库存（不含锁定）
 	WarningThreshold int64  `json:"warningThreshold"` // 安全库存阈值（0 表示未设置）
 	Level            string `json:"level"`            // "out" 缺货 | "low" 低于安全库存

@@ -135,7 +135,7 @@ export default function Dashboard() {
         <div>
           <div style={{ fontWeight: 600 }}>{r.name}</div>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            {r.sku || '-'}
+            {r.skuCode || '-'}
           </Text>
         </div>
       ),

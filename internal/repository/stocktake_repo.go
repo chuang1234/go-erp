@@ -184,6 +184,8 @@ type StocktakeItemRepository interface {
 	UpdateTx(tx *gorm.DB, c *gin.Context, id int64, fields map[string]any) error
 	// ExistsProduct 判断某盘点单下该商品是否已有明细（避免重复加行）
 	ExistsProduct(c *gin.Context, stocktakeID, productID int64) (bool, error)
+	// ExistsSku 判断某盘点单下该 SKU 是否已有明细（避免重复加行）
+	ExistsSku(c *gin.Context, stocktakeID, skuID int64) (bool, error)
 	// Stats 返回某盘点单的明细总数 / 已盘数 / 盘盈量 / 盘亏量（正数）
 	Stats(tx *gorm.DB, c *gin.Context, stocktakeID int64) (total, counted, profit, loss int64, err error)
 	DeleteByStocktakeTx(tx *gorm.DB, c *gin.Context, stocktakeID int64) error
@@ -291,6 +293,14 @@ func (r *stocktakeItemRepo) ExistsProduct(c *gin.Context, stocktakeID, productID
 	var cnt int64
 	err := r.db.WithContext(c).Model(&model.StocktakeItem{}).
 		Where("tenant_id = ? AND stocktake_id = ? AND product_id = ?", context.TenantID(c), stocktakeID, productID).
+		Count(&cnt).Error
+	return cnt > 0, err
+}
+
+func (r *stocktakeItemRepo) ExistsSku(c *gin.Context, stocktakeID, skuID int64) (bool, error) {
+	var cnt int64
+	err := r.db.WithContext(c).Model(&model.StocktakeItem{}).
+		Where("tenant_id = ? AND stocktake_id = ? AND sku_id = ?", context.TenantID(c), stocktakeID, skuID).
 		Count(&cnt).Error
 	return cnt > 0, err
 }
