@@ -2,8 +2,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, DatePicker, message, Card, Drawer, Tag } from 'antd'
 import { PlusOutlined, ReloadOutlined, HistoryOutlined } from '@ant-design/icons'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
-import { getInventoryList, getInventoryHistory, stockIn, getWarehouseList, getProductList } from '@/api'
-import type { InventoryView, InventoryHistoryView, Warehouse, Product, CreateInventoryRequest, ListQuery } from '@/types'
+import { getInventoryList, getInventoryHistory, stockIn, getWarehouseList, getProductList, getProductDetail } from '@/api'
+import type { InventoryView, InventoryHistoryView, Warehouse, Product, ProductSku, CreateInventoryRequest, ListQuery } from '@/types'
 import { INV_CHANGE_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
 import { SearchForm } from '@/components/SearchForm'
@@ -18,6 +18,16 @@ const { RangePicker } = DatePicker
 /** 流水抽屉的创建时间范围（起、止皆可为空） */
 type DateRange = [Dayjs | null, Dayjs | null] | null
 
+function formatSpecs(specs?: string) {
+  if (!specs) return '-'
+  try {
+    const arr = JSON.parse(specs) as Array<{ name: string; value: string }>
+    return arr.map((s) => `${s.name}:${s.value}`).join(' / ')
+  } catch {
+    return specs
+  }
+}
+
 export default function Inventory() {
   const { t } = useTranslation()
   const [data, setData] = useState<InventoryView[]>([])
@@ -26,11 +36,13 @@ export default function Inventory() {
   const [query, setQuery] = useState<ListQuery & Record<string, unknown>>({ page: 1, size: 10 })
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [products, setProducts] = useState<Product[]>([])
+  const [skuMap, setSkuMap] = useState<Record<number, ProductSku[]>>({})
 
   // 入库/调整弹窗
   const [modalOpen, setModalOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [form] = Form.useForm()
+  const selectedProductId = Form.useWatch('productId', form)
 
   // 流水抽屉
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -68,6 +80,32 @@ export default function Inventory() {
     loadData()
   }, [loadOptions, loadData])
 
+  // 弹窗内商品切换时加载 SKU 列表并清空已选 SKU
+  useEffect(() => {
+    if (!selectedProductId) {
+      form.setFieldsValue({ skuId: undefined })
+      return
+    }
+    if (skuMap[selectedProductId]) {
+      form.setFieldsValue({ skuId: undefined })
+      return
+    }
+    let cancelled = false
+    getProductDetail(selectedProductId)
+      .then((res) => {
+        if (cancelled) return
+        const skus = res.data.skus || []
+        setSkuMap((prev) => ({ ...prev, [selectedProductId]: skus }))
+        form.setFieldsValue({ skuId: undefined })
+      })
+      .catch(() => {
+        if (!cancelled) form.setFieldsValue({ skuId: undefined })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedProductId, form, skuMap])
+
   const fields: SearchField[] = [
     { name: 'warehouseId', label: t('common.warehouse'), type: 'select', options: warehouses.map((w) => ({ value: w.id, label: w.name })) },
     { name: 'productId', label: t('common.product'), type: 'select', options: products.map((p) => ({ value: p.id, label: p.name })) },
@@ -97,6 +135,7 @@ export default function Inventory() {
       const data2: CreateInventoryRequest = {
         warehouseId: v.warehouseId,
         productId: v.productId,
+        skuId: v.skuId,
         quantity: v.quantity,
         changeType: v.changeType,
         remark: v.remark,
@@ -118,6 +157,7 @@ export default function Inventory() {
       size: 10,
       warehouseId: record?.warehouseId,
       productId: record?.productId,
+      skuId: record?.skuId,
     }
     setHistoryQuery(next)
     setHistoryDateRange(null)
@@ -144,8 +184,14 @@ export default function Inventory() {
 
   const columns: ColumnsType<InventoryView> = [
     { title: t('common.warehouse'), dataIndex: 'warehouseName', width: 140 },
-    { title: t('product.sku'), dataIndex: 'skuCode', width: 120 },
-    { title: t('common.product'), dataIndex: 'productName', width: 160 },
+    { title: t('product.skuCode'), dataIndex: 'skuCode', width: 120 },
+    { title: t('common.product'), dataIndex: 'productName', width: 140 },
+    {
+      title: t('product.specs'),
+      key: 'specs',
+      width: 160,
+      render: (_, r) => <span className="text-muted">{formatSpecs(r.specs)}</span>,
+    },
     {
       title: t('inventory.availableStock'),
       dataIndex: 'quantity',
@@ -183,6 +229,14 @@ export default function Inventory() {
     },
   ]
 
+  const skuOptionsFor = (productId?: number) => {
+    if (!productId) return []
+    return (skuMap[productId] || []).map((sku) => ({
+      value: sku.id,
+      label: `${sku.skuCode}${sku.specSnapshot ? `（${formatSpecs(sku.specSnapshot)}）` : ''}`,
+    }))
+  }
+
   return (
     <div className="inventory-page">
       <div className="page-header">
@@ -199,7 +253,7 @@ export default function Inventory() {
       <Card>
         <SearchForm fields={fields} onSearch={handleSearch} loading={loading} />
         <Table
-          rowKey={(r) => `${r.warehouseId}-${r.productId}`}
+          rowKey={(r) => `${r.warehouseId}-${r.skuId}`}
           columns={columns}
           dataSource={data}
           loading={loading}
@@ -252,6 +306,19 @@ export default function Inventory() {
             />
           </Form.Item>
           <Form.Item
+            name="skuId"
+            label={t('inventory.selectSku')}
+            rules={[{ required: true, message: t('inventory.skuRequired') }]}
+          >
+            <Select
+              showSearch
+              optionFilterProp="label"
+              disabled={!selectedProductId}
+              placeholder={selectedProductId ? t('inventory.selectSku') : t('inventory.productRequired')}
+              options={skuOptionsFor(selectedProductId)}
+            />
+          </Form.Item>
+          <Form.Item
             name="quantity"
             label={t('inventory.quantity')}
             rules={[{ required: true, message: t('inventory.quantityRequired') }]}
@@ -265,7 +332,7 @@ export default function Inventory() {
         </Form>
       </Modal>
 
-      <Drawer maskClosable={false} title={t('inventory.historyTitle')} width={760} open={historyOpen} onClose={() => setHistoryOpen(false)}>
+      <Drawer maskClosable={false} title={t('inventory.historyTitle')} width={820} open={historyOpen} onClose={() => setHistoryOpen(false)}>
         <Space className="inventory-filters" wrap>
           <Select
             allowClear
@@ -284,14 +351,28 @@ export default function Inventory() {
             showSearch
             optionFilterProp="label"
             placeholder={t('inventory.filterByProduct')}
-            style={{ width: 180 }}
+            style={{ width: 160 }}
             value={historyQuery.productId}
             onChange={(v) => {
-              const next = { ...historyQuery, productId: v, page: 1 }
+              const next = { ...historyQuery, productId: v, skuId: undefined, page: 1 }
               setHistoryQuery(next)
               loadHistory(next)
             }}
             options={products.map((p) => ({ value: p.id, label: p.name }))}
+          />
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder={t('inventory.filterBySku')}
+            style={{ width: 180 }}
+            value={historyQuery.skuId}
+            onChange={(v) => {
+              const next = { ...historyQuery, skuId: v, page: 1 }
+              setHistoryQuery(next)
+              loadHistory(next)
+            }}
+            options={skuOptionsFor(historyQuery.productId as number | undefined)}
           />
           <RangePicker
             value={historyDateRange}
@@ -319,7 +400,14 @@ export default function Inventory() {
               },
             },
             { title: t('common.warehouse'), dataIndex: 'warehouseName', width: 110 },
-            { title: t('common.product'), dataIndex: 'productName', width: 120 },
+            { title: t('product.skuCode'), dataIndex: 'skuCode', width: 120 },
+            { title: t('common.product'), dataIndex: 'productName', width: 110 },
+            {
+              title: t('product.specs'),
+              key: 'specs',
+              width: 140,
+              render: (_, r) => <span className="text-muted">{formatSpecs(r.specs)}</span>,
+            },
             {
               title: t('inventory.change'),
               dataIndex: 'changeQty',

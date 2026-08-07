@@ -142,7 +142,7 @@ const sqlSystemPromptBase = `你是一个 ERP 数据分析助手，负责把用�
 
 硬性要求（违反任一条都视为无效）：
 1. 只输出【一条】普通 SELECT 语句。__VER_CLAUSE_1__ 禁止 INSERT/UPDATE/DELETE/DDL，禁止在语句中使用 ? 占位符。
-2. 只能查询以下真实存在的表：products, customers, suppliers, warehouses, categories, inventories, inventory_histories, inventory_transfers, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users。其中 users（用户/员工）只允许在租户隔离前提下做「有限查询」：只能选取非敏感列（如 id, name, username, email, phone, role, status），禁止选取 password 等敏感列；禁止查询 tenants 表。特别注意：本系统【没有 sales 表】；销售/订单数据来自 orders（订单主表，含 status/created_at/total_amount）与 order_items（订单明细，含 order_id/product_id/quantity），要统计销量请 orders JOIN order_items JOIN products，不要凭空造表。inventory_transfers（库存调拨单）带 tenant_id，可按 from_warehouse_id / to_warehouse_id / product_id 过滤，关联 warehouses / products / users 取名称。
+2. 只能查询以下真实存在的表：products, product_skus, customers, suppliers, warehouses, categories, inventories, inventory_histories, inventory_transfers, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users。其中 users（用户/员工）只允许在租户隔离前提下做「有限查询」：只能选取非敏感列（如 id, name, username, email, phone, role, status），禁止选取 password 等敏感列；禁止查询 tenants 表。特别注意：本系统【没有 sales 表】；销售/订单数据来自 orders（订单主表，含 status/created_at/total_amount）与 order_items（订单明细，含 order_id/product_id/quantity），要统计销量请 orders JOIN order_items JOIN products，不要凭空造表。inventory_transfers（库存调拨单）带 tenant_id，可按 from_warehouse_id / to_warehouse_id / product_id 过滤，关联 warehouses / products / users 取名称。
 3. 禁止 SELECT *，必须显式列出需要的列；禁止查询 password、token、secret 等敏感列（users 表尤其禁止 password）。
 4. 多租户隔离：每张带 tenant_id 的表都必须写 'tenant_id = __TID__'（哨兵标记，不要写具体数字、不要加引号、不要写成其他列）。查询至少关联一张带 tenant_id 的表（可经 product_warehouses 关联到 products/warehouses）。
 5. 不要在 tenant_id 上写任何具体数字或变量。
@@ -157,7 +157,7 @@ const sqlSystemPromptBase = `你是一个 ERP 数据分析助手，负责把用�
 SELECT SUM(o.total_amount) AS sales FROM orders o WHERE o.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01')
 
 用户：库存有哪些预警？
-SELECT sk.sku_code AS sku, p.name, w.name AS warehouse, i.quantity, sk.warning_threshold FROM inventories i JOIN product_skus sk ON sk.id = i.sku_id JOIN products p ON p.id = sk.product_id JOIN warehouses w ON w.id = i.warehouse_id WHERE p.tenant_id = __TID__ AND sk.warning_threshold > 0 AND i.quantity <= sk.warning_threshold
+SELECT sk.sku_code AS sku, p.name, w.name AS warehouse, i.quantity, sk.warning_threshold FROM inventories i JOIN product_skus sk ON sk.id = i.sku_id JOIN products p ON p.id = sk.product_id JOIN warehouses w ON w.id = i.warehouse_id WHERE p.tenant_id = __TID__ AND sk.tenant_id = __TID__ AND w.tenant_id = __TID__ AND i.tenant_id = __TID__ AND sk.warning_threshold > 0 AND i.quantity <= sk.warning_threshold
 
 用户：各仓库库存总量是多少？
 SELECT w.name AS warehouse, SUM(i.quantity) AS total_qty FROM inventories i JOIN warehouses w ON w.id = i.warehouse_id WHERE w.tenant_id = __TID__ GROUP BY w.id, w.name
@@ -299,7 +299,7 @@ func (s *Service) correctSQL(ctx context.Context, question, badSQL, errMsg strin
 		cteHint = "禁止多条语句（允许 CTE 与派生表）"
 		jsonHint = "JSON 列提取可用 ->> / -> 箭头运算符，也可用 JSON_EXTRACT / JSON_UNQUOTE(JSON_EXTRACT(col,'$.path'))"
 	}
-	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验或执行失败，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（%s；%s；只能使用真实表 products, customers, suppliers, warehouses, categories, inventories, inventory_histories, inventory_transfers, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。\n常见错误自查：若报错包含 Unknown column 'x.y' 或 Unknown table，说明 x 这个别名/表没有被声明——请补上对应的 JOIN（如要取操作员姓名须 LEFT JOIN users u ... 再用 u.name），或改用已声明的别名/快照列（如 orders 用 customer_name，不要用 operator_name）；检查所有「别名.列」都已在 FROM/JOIN 中声明。",
+	correction := fmt.Sprintf("原始问题：%s\n\n你刚才生成的 SQL 未通过安全校验或执行失败，原因：%s\n你生成的 SQL：\n%s\n\n请修正后重新只输出【一条】普通 SELECT（%s；%s；只能使用真实表 products, product_skus, customers, suppliers, warehouses, categories, inventories, inventory_histories, inventory_transfers, orders, order_items, order_histories, purchase_orders, purchase_order_items, product_warehouses, users；没有 sales 表，销售数据用 orders JOIN order_items JOIN products 统计）。\n常见错误自查：若报错包含 Unknown column 'x.y' 或 Unknown table，说明 x 这个别名/表没有被声明——请补上对应的 JOIN（如要取操作员姓名须 LEFT JOIN users u ... 再用 u.name），或改用已声明的别名/快照列（如 orders 用 customer_name，不要用 operator_name）；检查所有「别名.列」都已在 FROM/JOIN 中声明。",
 		question, errMsg, badSQL, cteHint, jsonHint)
 	msgs := append(turnsToMessages(history), Message{Role: "assistant", Content: badSQL})
 	raw, err := s.llm.Chat(ctx, "correctSQL", s.sqlSystemPrompt(), msgs, correction, 0)

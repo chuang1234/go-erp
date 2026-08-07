@@ -27,7 +27,7 @@ type InventoryView struct {
 	UpdatedAt       string `json:"updatedAt"`
 }
 
-// InventoryHistoryView 库存流水展示（附带仓库名/商品名/SKU）
+// InventoryHistoryView 库存流水展示（附带仓库名/商品名/SKU/规格）
 type InventoryHistoryView struct {
 	ID            int64  `json:"id"`
 	WarehouseID   int64  `json:"warehouseId"`
@@ -36,6 +36,7 @@ type InventoryHistoryView struct {
 	ProductName   string `json:"productName"`
 	SkuID         int64  `json:"skuId"`
 	SkuCode       string `json:"skuCode"`
+	Specs         string `json:"specs"`
 	ChangeType    string `json:"changeType"`
 	ChangeQty     int64  `json:"changeQty"`
 	BeforeQty     int64  `json:"beforeQty"`
@@ -148,28 +149,30 @@ func (s *InventoryService) ListHistory(c *gin.Context, q *model.ListHistoryQuery
 		}
 		if sku, _ := s.skuRepo.GetByID(c, h.SkuID); sku != nil {
 			v.SkuCode = sku.SkuCode
+			v.Specs = sku.SpecSnapshot
 		}
 		views = append(views, v)
 	}
 	return views, total, nil
 }
 
-// TransferHistoryView 调拨历史展示（附带仓库名/商品名/SKU）
+// TransferHistoryView 调拨历史展示（附带仓库名/商品名/SKU/规格）
 type TransferHistoryView struct {
-	ID               int64  `json:"id"`
-	FromWarehouseID  int64  `json:"fromWarehouseId"`
+	ID                int64  `json:"id"`
+	FromWarehouseID   int64  `json:"fromWarehouseId"`
 	FromWarehouseName string `json:"fromWarehouseName"`
-	ToWarehouseID    int64  `json:"toWarehouseId"`
-	ToWarehouseName  string `json:"toWarehouseName"`
-	ProductID        int64  `json:"productId"`
-	ProductName      string `json:"productName"`
-	SkuID            int64  `json:"skuId"`
-	SkuCode          string `json:"skuCode"`
-	Quantity         int64  `json:"quantity"`
-	Remark           string `json:"remark"`
-	OperatorID       int64  `json:"operatorId"`
-	OperatorName     string `json:"operatorName"`
-	CreatedAt        string `json:"createdAt"`
+	ToWarehouseID     int64  `json:"toWarehouseId"`
+	ToWarehouseName   string `json:"toWarehouseName"`
+	ProductID         int64  `json:"productId"`
+	ProductName       string `json:"productName"`
+	SkuID             int64  `json:"skuId"`
+	SkuCode           string `json:"skuCode"`
+	Specs             string `json:"specs"`
+	Quantity          int64  `json:"quantity"`
+	Remark            string `json:"remark"`
+	OperatorID        int64  `json:"operatorId"`
+	OperatorName      string `json:"operatorName"`
+	CreatedAt         string `json:"createdAt"`
 }
 
 // Transfer 库存调拨（跨仓库转移，原子操作）：先写调拨单（拿到自增 ID），
@@ -277,6 +280,7 @@ func (s *InventoryService) ListTransfers(c *gin.Context, q *model.ListTransferQu
 		}
 		if sku, _ := s.skuRepo.GetByID(c, tf.SkuID); sku != nil {
 			v.SkuCode = sku.SkuCode
+			v.Specs = sku.SpecSnapshot
 		}
 		views = append(views, v)
 	}

@@ -14,9 +14,9 @@ func TestValidateFreeSQL(t *testing.T) {
 	}{
 		{
 			name: "合法：单表带租户哨兵",
-			sql:  "SELECT name, price FROM products WHERE tenant_id = __TID__ AND status = 1",
+			sql:  "SELECT name FROM products WHERE tenant_id = __TID__ AND status = 'on_sale'",
 			check: func(t *testing.T, final string, args []interface{}) {
-				if want := "SELECT * FROM (SELECT name, price FROM products WHERE tenant_id = 42 AND status = 1) __nlq_sub__ LIMIT ?"; final != want {
+				if want := "SELECT * FROM (SELECT name FROM products WHERE tenant_id = 42 AND status = 'on_sale') __nlq_sub__ LIMIT ?"; final != want {
 					t.Fatalf("wrapped SQL 不符: %q", final)
 				}
 				if len(args) != 1 || args[0] != 200 {
@@ -56,7 +56,7 @@ func TestValidateFreeSQL(t *testing.T) {
 					t.Fatalf("订单历史/订单租户未注入: %q", final)
 				}
 			}},
-		{name: "合法：JOIN users 取操作员姓名", sql: "SELECT ih.change_type, p.sku, p.name, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC",
+		{name: "合法：JOIN users 取操作员姓名", sql: "SELECT ih.change_type, p.id, p.name, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC",
 			check: func(t *testing.T, final string, args []interface{}) {
 				if !contains(final, "p.tenant_id = 42") {
 					t.Fatalf("租户未注入: %q", final)
@@ -65,7 +65,7 @@ func TestValidateFreeSQL(t *testing.T) {
 					t.Fatalf("users 关联未保留: %q", final)
 				}
 			}},
-		{name: "合法：用户原样SQL(inventory变动+操作员)", sql: "SELECT ih.change_type, p.sku, i.quantity AS before_qty, i.quantity + ih.change_qty AS after_qty, ih.ref_id, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id JOIN inventories i ON i.product_id = p.id AND i.warehouse_id = ih.warehouse_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC",
+		{name: "合法：用户原样SQL(inventory变动+操作员)", sql: "SELECT ih.change_type, p.id, i.quantity AS before_qty, i.quantity + ih.change_qty AS after_qty, ih.ref_id, u.name AS operator_name, ih.created_at FROM inventory_histories ih JOIN products p ON p.id = ih.product_id JOIN inventories i ON i.product_id = p.id AND i.warehouse_id = ih.warehouse_id LEFT JOIN users u ON u.id = ih.operator_id WHERE p.tenant_id = __TID__ AND p.name = '笔记本' ORDER BY ih.created_at ASC",
 			check: func(t *testing.T, final string, args []interface{}) {
 				if !contains(final, "p.tenant_id = 42") {
 					t.Fatalf("租户未注入: %q", final)
@@ -74,7 +74,7 @@ func TestValidateFreeSQL(t *testing.T) {
 					t.Fatalf("关联表未保留: %q", final)
 				}
 			}},
-		{name: "合法：Top10销量(单JOIN,无sales表)", sql: "SELECT p.sku, p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.tenant_id = __TID__ AND p.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01') GROUP BY p.id, p.sku, p.name ORDER BY total_sales_quantity DESC LIMIT 10",
+		{name: "合法：Top10销量(单JOIN,无sales表)", sql: "SELECT p.category_id, p.name, SUM(oi.quantity) AS total_sales_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.tenant_id = __TID__ AND p.tenant_id = __TID__ AND o.status IN ('paid','shipped','completed') AND o.created_at >= DATE_FORMAT(CURDATE(),'%Y-%m-01') GROUP BY p.id, p.category_id, p.name ORDER BY total_sales_quantity DESC LIMIT 10",
 			check: func(t *testing.T, final string, args []interface{}) {
 				if !contains(final, "o.tenant_id = 42") || !contains(final, "p.tenant_id = 42") {
 					t.Fatalf("租户未注入: %q", final)
@@ -83,7 +83,7 @@ func TestValidateFreeSQL(t *testing.T) {
 					t.Fatalf("关联表未保留: %q", final)
 				}
 			}},
-		{name: "拒绝多语句/CTE残缺写法", sql: "SELECT o.id, oi.product_id, SUM(oi.quantity) AS total_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.tenant_id = __TID__ GROUP BY o.id, oi.product_id ) SELECT p.sku, p.name FROM sales s JOIN products p ON p.id = s.product_id WHERE p.tenant_id = __TID__", wantErr: true},
+		{name: "拒绝多语句/CTE残缺写法", sql: "SELECT o.id, oi.product_id, SUM(oi.quantity) AS total_quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.tenant_id = __TID__ GROUP BY o.id, oi.product_id ) SELECT p.name FROM sales s JOIN products p ON p.id = s.product_id WHERE p.tenant_id = __TID__", wantErr: true},
 		{name: "拒绝CTE(MySQL5.7不支持WITH)", sql: "WITH sales AS (SELECT oi.product_id, SUM(oi.quantity) q FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.tenant_id = __TID__ GROUP BY oi.product_id) SELECT p.name FROM sales JOIN products p ON p.id = sales.product_id WHERE p.tenant_id = __TID__", wantErr: true},
 		{name: "拒绝 JSON 箭头 ->> (MySQL5.7不支持)", sql: "SELECT oh.created_at, CONCAT(before->>'$.status',' -> ',after->>'$.status') AS chg FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1' ORDER BY oh.created_at ASC", wantErr: true},
 		{name: "拒绝 JSON 箭头 -> (MySQL5.7不支持)", sql: "SELECT oh.created_at, before->'$.status' FROM order_histories oh WHERE oh.tenant_id = __TID__ AND oh.order_no = 'NO1'", wantErr: true},
@@ -128,9 +128,9 @@ func TestValidateFreeSQL(t *testing.T) {
 		{name: "拒绝幻觉表sales", sql: "SELECT p.name, SUM(s.q) FROM sales s JOIN products p ON p.id = s.product_id WHERE p.tenant_id = __TID__", wantErr: true},
 		{name: "拒绝 users 敏感列", sql: "SELECT id, password FROM users WHERE tenant_id = __TID__", wantErr: true},
 		{name: "拒绝敏感列", sql: "SELECT password FROM products WHERE tenant_id = __TID__", wantErr: true},
-		{name: "拒绝缺少哨兵", sql: "SELECT name FROM products WHERE status = 1", wantErr: true},
+		{name: "拒绝缺少哨兵", sql: "SELECT name FROM products WHERE status = 'on_sale'", wantErr: true},
 		{name: "拒绝硬编码其他租户", sql: "SELECT name FROM products WHERE tenant_id = 999", wantErr: true},
-		{name: "拒绝写操作", sql: "UPDATE products SET price = 1 WHERE tenant_id = __TID__", wantErr: true},
+		{name: "拒绝写操作", sql: "UPDATE products SET name = 'x' WHERE tenant_id = __TID__", wantErr: true},
 		{name: "拒绝无租户表(仅关联表)", sql: "SELECT * FROM product_warehouses", wantErr: true},
 		{name: "拒绝 ? 占位符", sql: "SELECT name FROM products WHERE tenant_id = __TID__ AND id = ?", wantErr: true},
 		{name: "拒绝 CANNOT 标记", sql: "-- CANNOT", wantErr: true},
@@ -142,7 +142,7 @@ func TestValidateFreeSQL(t *testing.T) {
     SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id
     WHERE c.tenant_id = __TID__
 )
-SELECT p.sku, p.name, c.name AS category
+SELECT p.id, p.name, c.name AS category
 FROM products p
 JOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__
 WHERE p.tenant_id = __TID__ AND p.category_id IN (SELECT id FROM book_cats)`,
@@ -233,12 +233,12 @@ WITH RECURSIVE book_cats AS (
     UNION ALL
     SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id WHERE c.tenant_id = __TID__
 )
-SELECT p.sku, p.name, c.name AS category
+SELECT p.id, p.name, c.name AS category
 FROM products p
 JOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__
 WHERE p.tenant_id = __TID__ AND p.category_id NOT IN (SELECT id FROM book_cats);
 ` + "```",
-			want: "WITH RECURSIVE book_cats AS (\n    SELECT id FROM categories WHERE tenant_id = __TID__ AND (name LIKE '%书籍%' OR name LIKE '%book%')\n    UNION ALL\n    SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id WHERE c.tenant_id = __TID__\n)\nSELECT p.sku, p.name, c.name AS category\nFROM products p\nJOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__\nWHERE p.tenant_id = __TID__ AND p.category_id NOT IN (SELECT id FROM book_cats)",
+			want: "WITH RECURSIVE book_cats AS (\n    SELECT id FROM categories WHERE tenant_id = __TID__ AND (name LIKE '%书籍%' OR name LIKE '%book%')\n    UNION ALL\n    SELECT c.id FROM categories c JOIN book_cats bc ON c.parent_id = bc.id WHERE c.tenant_id = __TID__\n)\nSELECT p.id, p.name, c.name AS category\nFROM products p\nJOIN categories c ON c.id = p.category_id AND c.tenant_id = __TID__\nWHERE p.tenant_id = __TID__ AND p.category_id NOT IN (SELECT id FROM book_cats)",
 		},
 		{
 			name: "普通SELECT：锚定到第一个 SELECT",

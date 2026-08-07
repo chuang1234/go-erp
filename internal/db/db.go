@@ -83,7 +83,30 @@ func Init(cfg *config.DatabaseConfig) (*gorm.DB, error) {
 		return nil, fmt.Errorf("数据库迁移失败: %w", err)
 	}
 
+	// 清理 SPU/SKU 重构后遗留的数据库对象（AutoMigrate 不会自动删除旧索引/旧列）
+	if err := cleanupLegacySchema(conn); err != nil {
+		return nil, fmt.Errorf("数据库遗留对象清理失败: %w", err)
+	}
+
 	return conn, nil
+}
+
+// cleanupLegacySchema 清理历史重构产生的、AutoMigrate 不会自动回收的索引/约束。
+// 注意：本函数必须幂等，即对象已不存在时不报错。
+func cleanupLegacySchema(conn *gorm.DB) error {
+	m := conn.Migrator()
+
+	// 库存表在 SPU/SKU 重构前，唯一索引是 idx_inv_twp (tenant+warehouse+product)。
+	// 重构后库存按 warehouse+sku 记录，唯一索引为 idx_inv_tws (tenant+warehouse+sku)。
+	// GORM AutoMigrate 会创建新索引，但不会删除旧索引；残留的旧索引会导致同一 SPU
+	// 下的不同 SKU 入库时报 Duplicate entry ... for key 'idx_inv_twp'。
+	if m.HasIndex(&model.Inventory{}, "idx_inv_twp") {
+		if err := m.DropIndex(&model.Inventory{}, "idx_inv_twp"); err != nil {
+			return fmt.Errorf("删除 inventories 遗留索引 idx_inv_twp 失败: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // ensureMySQLDatabase 连接 MySQL 服务器并创建目标库（若不存在）。

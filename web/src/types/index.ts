@@ -324,7 +324,9 @@ export interface InventoryView {
   warehouseName: string
   productId: number
   productName: string
+  skuId: number
   skuCode: string
+  specs: string // 规格组合 JSON 冗余
   quantity: number // 可用库存
   lockedQuantity: number // 锁定（预留）库存
   updatedAt: string
@@ -336,7 +338,9 @@ export interface InventoryHistoryView {
   warehouseName: string
   productId: number
   productName: string
+  skuId: number
   skuCode: string
+  specs: string // 规格组合 JSON 冗余
   changeType: string // stock_in | stock_out | adjust | transfer | reserve | release | return
   changeQty: number // 可用库存变动（正=增加 负=减少）
   beforeQty: number
@@ -353,6 +357,7 @@ export interface InventoryHistoryView {
 export interface CreateInventoryRequest {
   warehouseId: number
   productId: number
+  skuId: number
   quantity: number // 变动数量（正=增加 负=减少）
   changeType?: string // stock_in | adjust
   remark?: string
@@ -363,6 +368,7 @@ export interface TransferInventoryRequest {
   fromWarehouseId: number // 源仓库
   toWarehouseId: number // 目标仓库
   productId: number
+  skuId: number
   quantity: number // 转移数量（必须 > 0）
   remark?: string
 }
@@ -376,7 +382,9 @@ export interface TransferHistoryView {
   toWarehouseName: string
   productId: number
   productName: string
+  skuId: number
   skuCode: string
+  specs: string // 规格组合 JSON 冗余
   quantity: number
   remark: string
   operatorId: number
@@ -389,6 +397,7 @@ export interface ListTransferQuery extends ListQuery {
   fromWarehouseId?: number
   toWarehouseId?: number
   productId?: number
+  skuId?: number
   createdAtStart?: string
   createdAtEnd?: string
 }
@@ -400,6 +409,9 @@ export interface OrderItem {
   orderId: number
   productId: number
   productName: string
+  skuId: number
+  skuCode: string
+  specs: string
   quantity: number
   unitPrice: number
   amount: number
@@ -426,6 +438,7 @@ export interface Order {
 
 export interface OrderItemInput {
   productId: number
+  skuId: number
   quantity: number
 }
 
@@ -538,6 +551,9 @@ export interface PurchaseOrderItem {
   purchaseOrderId: number
   productId: number
   productName: string
+  skuId: number
+  skuCode: string
+  specs: string
   quantity: number
   unitPrice: number
   amount: number
@@ -562,6 +578,7 @@ export interface PurchaseOrder {
 
 export interface PurchaseOrderItemInput {
   productId: number
+  skuId: number
   quantity: number
   unitPrice: number
 }

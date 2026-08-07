@@ -7,10 +7,12 @@ import {
   getProductList,
   getInventoryList,
   getTransferHistory,
+  getProductDetail,
 } from '@/api'
 import type {
   Warehouse,
   Product,
+  ProductSku,
   TransferInventoryRequest,
   TransferHistoryView,
   ListTransferQuery,
@@ -22,11 +24,22 @@ import { buildOrder } from '@/utils/tableSort'
 import type { TablePaginationConfig } from 'antd/es/table'
 import './InventoryTransfer.less'
 
+function formatSpecs(specs?: string) {
+  if (!specs) return '-'
+  try {
+    const arr = JSON.parse(specs) as Array<{ name: string; value: string }>
+    return arr.map((s) => `${s.name}:${s.value}`).join(' / ')
+  } catch {
+    return specs
+  }
+}
+
 export default function InventoryTransfer() {
   const { t } = useTranslation()
   const [form] = Form.useForm<TransferInventoryRequest>()
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [products, setProducts] = useState<Product[]>([])
+  const [skuMap, setSkuMap] = useState<Record<number, ProductSku[]>>({})
   const [submitting, setSubmitting] = useState(false)
   const [currentStock, setCurrentStock] = useState<number | null>(null)
 
@@ -36,9 +49,10 @@ export default function InventoryTransfer() {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyQuery, setHistoryQuery] = useState<ListTransferQuery>({ page: 1, size: 10 })
 
-  // 实时监听源仓库 / 商品，联动查询当前可用库存
+  // 实时监听源仓库 / 商品 / SKU，联动查询当前可用库存
   const fromWarehouseId = Form.useWatch('fromWarehouseId', form)
   const productId = Form.useWatch('productId', form)
+  const skuId = Form.useWatch('skuId', form)
 
   const loadOptions = useCallback(async () => {
     try {
@@ -74,15 +88,41 @@ export default function InventoryTransfer() {
     loadHistory(historyQuery)
   }, [loadHistory, historyQuery])
 
-  // 源仓库 + 商品确定时，查当前可用库存，辅助用户填写数量
+  // 商品切换时加载 SKU 列表并清空已选 SKU
+  useEffect(() => {
+    if (!productId) {
+      form.setFieldsValue({ skuId: undefined })
+      return
+    }
+    if (skuMap[productId]) {
+      form.setFieldsValue({ skuId: undefined })
+      return
+    }
+    let cancelled = false
+    getProductDetail(productId)
+      .then((res) => {
+        if (cancelled) return
+        const skus = res.data.skus || []
+        setSkuMap((prev) => ({ ...prev, [productId]: skus }))
+        form.setFieldsValue({ skuId: undefined })
+      })
+      .catch(() => {
+        if (!cancelled) form.setFieldsValue({ skuId: undefined })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [productId, form, skuMap])
+
+  // 源仓库 + SKU 确定时，查当前可用库存，辅助用户填写数量
   useEffect(() => {
     let cancelled = false
-    if (!fromWarehouseId || !productId) {
+    if (!fromWarehouseId || !skuId) {
       setCurrentStock(null)
       return
     }
     setCurrentStock(null)
-    getInventoryList({ page: 1, size: 1, warehouseId: fromWarehouseId, productId })
+    getInventoryList({ page: 1, size: 1, warehouseId: fromWarehouseId, skuId })
       .then((res) => {
         if (cancelled) return
         setCurrentStock(res.data.list?.[0]?.quantity ?? 0)
@@ -93,7 +133,7 @@ export default function InventoryTransfer() {
     return () => {
       cancelled = true
     }
-  }, [fromWarehouseId, productId])
+  }, [fromWarehouseId, skuId])
 
   const handleSubmit = async () => {
     let v: TransferInventoryRequest
@@ -112,6 +152,7 @@ export default function InventoryTransfer() {
         fromWarehouseId: v.fromWarehouseId,
         toWarehouseId: v.toWarehouseId,
         productId: v.productId,
+        skuId: v.skuId,
         quantity: v.quantity,
         remark: v.remark,
       })
@@ -139,6 +180,14 @@ export default function InventoryTransfer() {
     value: p.id,
     label: `${p.name}`,
   }))
+
+  const skuOptionsFor = (pid?: number) => {
+    if (!pid) return []
+    return (skuMap[pid] || []).map((sku) => ({
+      value: sku.id,
+      label: `${sku.skuCode}${sku.specSnapshot ? `（${formatSpecs(sku.specSnapshot)}）` : ''}`,
+    }))
+  }
 
   const fields: SearchField[] = [
     { name: 'fromWarehouseId', label: t('inventory.fromWarehouse'), type: 'select', options: warehouseOptions },
@@ -173,14 +222,20 @@ export default function InventoryTransfer() {
       ),
     },
     {
+      title: t('product.skuCode'),
+      dataIndex: 'skuCode',
+      width: 120,
+    },
+    {
       title: t('common.product'),
       key: 'product',
-      render: (_: unknown, r: TransferHistoryView) => (
-        <span>
-          {r.productName}
-          {r.skuCode ? `（${r.skuCode}）` : ''}
-        </span>
-      ),
+      render: (_: unknown, r: TransferHistoryView) => <span>{r.productName}</span>,
+    },
+    {
+      title: t('product.specs'),
+      key: 'specs',
+      width: 160,
+      render: (_: unknown, r: TransferHistoryView) => <span className="text-muted">{formatSpecs(r.specs)}</span>,
     },
     {
       title: t('inventory.transferQuantity'),
@@ -255,6 +310,20 @@ export default function InventoryTransfer() {
               optionFilterProp="label"
               placeholder={t('common.product')}
               options={productOptions}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="skuId"
+            label={t('inventory.selectSku')}
+            rules={[{ required: true, message: t('inventory.skuRequired') }]}
+          >
+            <Select
+              showSearch
+              optionFilterProp="label"
+              disabled={!productId}
+              placeholder={productId ? t('inventory.selectSku') : t('inventory.productRequired')}
+              options={skuOptionsFor(productId)}
             />
           </Form.Item>
 

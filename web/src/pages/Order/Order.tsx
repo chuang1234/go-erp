@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
   Table,
   Button,
@@ -18,6 +18,7 @@ import {
 } from 'antd'
 import { PlusOutlined, ReloadOutlined, DeleteOutlined, EyeOutlined, HistoryOutlined } from '@ant-design/icons'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
+import type { FormInstance } from 'antd/es/form'
 import {
   getOrderList,
   createOrder,
@@ -25,11 +26,13 @@ import {
   deleteOrder,
   getOrderById,
   getProductList,
+  getProductDetail,
   getWarehouseList,
   getCustomerList,
   getOrderHistory,
+  getInventoryList,
 } from '@/api'
-import type { Order, Product, Warehouse, Customer, CreateOrderRequest, OrderItemInput, ListQuery, OrderHistory } from '@/types'
+import type { Order, Product, ProductSku, Warehouse, Customer, CreateOrderRequest, OrderItemInput, ListQuery, OrderHistory, InventoryView } from '@/types'
 import { SALES_REGIONS, ORDER_OP_LABEL } from '@/types'
 import { useTranslation } from '@/i18n'
 import { SearchForm } from '@/components/SearchForm'
@@ -86,6 +89,120 @@ const NEXT_ACTIONS: Record<string, { to: string; label: string; danger?: boolean
   cancelled: [],
 }
 
+interface ItemRowProps {
+  name: number
+  rest: Record<string, unknown>
+  products: Product[]
+  skuMap: Record<number, ProductSku[]>
+  setSkuMap: React.Dispatch<React.SetStateAction<Record<number, ProductSku[]>>>
+  stockByProduct: Map<number, InventoryView[]>
+  onRemove: () => void
+  t: (key: string, params?: Record<string, unknown>) => string
+  form: FormInstance
+}
+
+function OrderItemRow({ name, rest, products, skuMap, setSkuMap, stockByProduct, onRemove, t, form }: ItemRowProps) {
+  const productId = Form.useWatch(['items', name, 'productId'], form)
+
+  useEffect(() => {
+    if (!productId || skuMap[productId]) return
+    getProductDetail(productId)
+      .then((res) => {
+        setSkuMap((prev) => ({ ...prev, [productId]: res.data.skus || [] }))
+      })
+      .catch(() => {
+        // 拦截器已处理
+      })
+  }, [productId, skuMap, setSkuMap])
+
+  useEffect(() => {
+    const skuId = form.getFieldValue(['items', name, 'skuId'])
+    const skus = skuMap[productId] || []
+    if (productId && skuId && !skus.find((s) => s.id === skuId)) {
+      form.setFieldValue(['items', name, 'skuId'], undefined)
+    }
+  }, [productId, skuMap, name, form])
+
+  // 只显示该仓库有库存的商品
+  const availableProducts = useMemo(() => {
+    if (stockByProduct.size === 0) return products
+    return products.filter((p) => stockByProduct.has(p.id))
+  }, [products, stockByProduct])
+
+  // 该商品在本仓库有库存的 SKU 列表
+  const stockSkus = useMemo(() => {
+    return stockByProduct.get(productId) || []
+  }, [productId, stockByProduct])
+
+  const skuOptions = useMemo(() => {
+    const allSkus = skuMap[productId] || []
+    // 用库存过滤 SKU；如果库存列表为空（未选仓库），显示全部
+    const stockSkuIds = new Set(stockSkus.map((s) => s.skuId))
+    const filtered = stockSkus.length > 0 ? allSkus.filter((s) => stockSkuIds.has(s.id)) : allSkus
+    return filtered.map((sku) => {
+      let spec = ''
+      try {
+        const arr = JSON.parse(sku.specSnapshot || '[]') as { name: string; value: string }[]
+        spec = arr.map((kv) => kv.value).join('/')
+      } catch {
+        spec = ''
+      }
+      const stockItem = stockSkus.find((s) => s.skuId === sku.id)
+      const stockLabel = stockItem ? ` [${t('order.stockAvailable')}: ${stockItem.quantity}]` : ''
+      const label = spec
+        ? `${sku.skuCode}（${spec}）¥${sku.price.toFixed(2)}${stockLabel}`
+        : `${sku.skuCode} ¥${sku.price.toFixed(2)}${stockLabel}`
+      return { value: sku.id, label }
+    })
+  }, [productId, skuMap, stockSkus, t])
+
+  return (
+    <Space align="baseline" className="order-item-row">
+      <Form.Item
+        {...rest}
+        name={[name, 'productId']}
+        rules={[{ required: true, message: t('order.selectProduct') }]}
+        className="order-item-product"
+      >
+        <Select
+          placeholder={t('order.selectProduct')}
+          showSearch
+          optionFilterProp="label"
+          options={availableProducts.map((p) => ({
+            value: p.id,
+            label: p.name,
+          }))}
+        />
+      </Form.Item>
+      <Form.Item
+        {...rest}
+        name={[name, 'skuId']}
+        rules={[{ required: true, message: t('order.selectSku') }]}
+        className="order-item-sku"
+      >
+        <Select
+          placeholder={t('order.selectSku')}
+          showSearch
+          optionFilterProp="label"
+          options={skuOptions}
+          disabled={!productId}
+        />
+      </Form.Item>
+      <Form.Item
+        {...rest}
+        name={[name, 'quantity']}
+        rules={[{ required: true, message: t('common.pleaseEnterQuantity') }]}
+        className="order-item-qty"
+      >
+        <InputNumber min={1} precision={0} placeholder={t('common.quantity')} className="full-width" />
+      </Form.Item>
+      <Button type="link" danger onClick={onRemove}>
+        {t('common.delete')}
+      </Button>
+    </Space>
+  )
+}
+
 export default function Order() {
   const { t } = useTranslation()
   const [data, setData] = useState<Order[]>([])
@@ -97,6 +214,8 @@ export default function Order() {
   const [products, setProducts] = useState<Product[]>([])
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [customers, setCustomers] = useState<Customer[]>([])
+  const [skuMap, setSkuMap] = useState<Record<number, ProductSku[]>>({})
+  const [stockByProduct, setStockByProduct] = useState<Map<number, InventoryView[]>>(new Map())
   const [detail, setDetail] = useState<Order | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [history, setHistory] = useState<OrderHistory[]>([])
@@ -104,6 +223,16 @@ export default function Order() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyOrderNo, setHistoryOrderNo] = useState('')
   const [form] = Form.useForm()
+  const watchWarehouseId = Form.useWatch('warehouseId', form)
+
+  // 根据选中仓库过滤可选区域
+  const regionOptions = useMemo(() => {
+    if (!watchWarehouseId) return SALES_REGIONS
+    const wh = warehouses.find((w) => w.id === watchWarehouseId)
+    if (!wh?.salesRegions) return SALES_REGIONS
+    const regions = wh.salesRegions.split(',').map((r) => r.trim()).filter(Boolean)
+    return regions.length > 0 ? regions : SALES_REGIONS
+  }, [watchWarehouseId, warehouses])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -180,19 +309,70 @@ export default function Order() {
 
   const openCreate = async () => {
     await loadOptions()
+    setStockByProduct(new Map())
+    setSkuMap({})
     form.resetFields()
-    form.setFieldsValue({ items: [{ productId: undefined, quantity: 1 }] })
+    form.setFieldsValue({ items: [{ productId: undefined, skuId: undefined, quantity: 1 }] })
     setModalOpen(true)
   }
+
+  // 仓库变更时：拉取库存、自动填充区域、清空已选商品/SKU
+  const handleWarehouseChange = useCallback(async (warehouseId: number) => {
+    // 自动填充销售区域
+    const wh = warehouses.find((w) => w.id === warehouseId)
+    if (wh?.salesRegions) {
+      const regions = wh.salesRegions.split(',').map((r) => r.trim()).filter(Boolean)
+      if (regions.length === 1) {
+        form.setFieldValue('region', regions[0])
+      } else {
+        form.setFieldValue('region', undefined)
+      }
+    } else {
+      form.setFieldValue('region', undefined)
+    }
+
+    // 清空已选商品和 SKU
+    const items = form.getFieldValue('items') as Array<{ productId?: number; skuId?: number; quantity: number }> | undefined
+    if (items && items.length > 0) {
+      form.setFieldsValue({
+        items: items.map(() => ({ productId: undefined, skuId: undefined, quantity: 1 })),
+      })
+    }
+    setSkuMap({})
+
+    // 拉取该仓库库存
+    if (!warehouseId) {
+      setStockByProduct(new Map())
+      return
+    }
+    try {
+      const res = await getInventoryList({ warehouseId, page: 1, size: 500 })
+      const list = res.data.list || []
+      const map = new Map<number, InventoryView[]>()
+      for (const inv of list) {
+        if (inv.quantity > 0) {
+          const arr = map.get(inv.productId) || []
+          arr.push(inv)
+          map.set(inv.productId, arr)
+        }
+      }
+      setStockByProduct(map)
+    } catch {
+      setStockByProduct(new Map())
+    }
+  }, [warehouses, form])
 
   const handleSubmit = async () => {
     try {
       const v = await form.validateFields()
       setSubmitting(true)
-      const items: OrderItemInput[] = (v.items || []).map((it: { productId: number; quantity: number }) => ({
-        productId: it.productId,
-        quantity: it.quantity,
-      }))
+      const items: OrderItemInput[] = (v.items || []).map(
+        (it: { productId: number; skuId: number; quantity: number }) => ({
+          productId: it.productId,
+          skuId: it.skuId,
+          quantity: it.quantity,
+        }),
+      )
       const data2: CreateOrderRequest = {
         warehouseId: v.warehouseId,
         region: v.region,
@@ -378,7 +558,7 @@ export default function Order() {
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
         confirmLoading={submitting}
-        width={640}
+        width={720}
         destroyOnClose
       >
         <Form form={form} layout="vertical" className="modal-form">
@@ -389,10 +569,14 @@ export default function Order() {
                 optionFilterProp="label"
                 placeholder={t('order.shipWarehousePlaceholder')}
                 options={warehouses.map((w) => ({ value: w.id, label: `${w.name}（${w.salesRegions || t('common.noRegion')}）` }))}
+                onChange={(val) => handleWarehouseChange(val)}
               />
             </Form.Item>
             <Form.Item name="region" label={t('common.salesRegion')} rules={[{ required: true, message: t('common.pleaseSelectRegion') }]}>
-              <Select placeholder={t('common.pleaseSelectRegion')} options={SALES_REGIONS.map((r) => ({ value: r, label: r }))} />
+              <Select
+                placeholder={t('common.pleaseSelectRegion')}
+                options={regionOptions.map((r) => ({ value: r, label: r }))}
+              />
             </Form.Item>
           </div>
           <Form.Item name="customerId" label={t('order.customer')} rules={[{ required: true, message: t('order.customerRequired') }]}>
@@ -416,35 +600,18 @@ export default function Order() {
             {(fields, { add, remove }) => (
               <>
                 {fields.map(({ key, name, ...rest }) => (
-                  <Space key={key} align="baseline" className="order-item-row">
-                    <Form.Item
-                      {...rest}
-                      name={[name, 'productId']}
-                      rules={[{ required: true, message: t('order.selectProduct') }]}
-                      className="order-item-product"
-                    >
-                      <Select
-                        placeholder={t('order.selectProduct')}
-                        showSearch
-                        optionFilterProp="label"
-                        options={products.map((p) => ({
-                          value: p.id,
-                          label: `${p.name}`,
-                        }))}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      {...rest}
-                      name={[name, 'quantity']}
-                      rules={[{ required: true, message: t('common.pleaseEnterQuantity') }]}
-                      className="order-item-qty"
-                    >
-                      <InputNumber min={1} precision={0} placeholder={t('common.quantity')} className="full-width" />
-                    </Form.Item>
-                    <Button type="link" danger onClick={() => remove(name)}>
-                      {t('common.delete')}
-                    </Button>
-                  </Space>
+                  <OrderItemRow
+                    key={key}
+                    name={name}
+                    rest={rest}
+                    products={products}
+                    skuMap={skuMap}
+                    setSkuMap={setSkuMap}
+                    stockByProduct={stockByProduct}
+                    onRemove={() => remove(name)}
+                    t={t}
+                    form={form}
+                  />
                 ))}
                 <Button type="dashed" onClick={() => add({ quantity: 1 })} block icon={<PlusOutlined />}>
                   {t('order.addItem')}
@@ -455,7 +622,7 @@ export default function Order() {
         </Form>
       </Modal>
 
-      <Drawer maskClosable={false} title={t('order.detail')} width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
+      <Drawer maskClosable={false} title={t('order.detail')} width={560} open={detailOpen} onClose={() => setDetailOpen(false)}>
         {detail && (
           <>
             <Descriptions column={1} bordered size="small">
@@ -482,6 +649,19 @@ export default function Order() {
               pagination={false}
               columns={[
                 { title: t('common.product'), dataIndex: 'productName' },
+                { title: t('common.sku'), dataIndex: 'skuCode' },
+                {
+                  title: t('product.spec'),
+                  dataIndex: 'specs',
+                  render: (v: string) => {
+                    try {
+                      const arr = JSON.parse(v || '[]') as { name: string; value: string }[]
+                      return arr.map((kv) => `${kv.name}:${kv.value}`).join(' / ') || '-'
+                    } catch {
+                      return v || '-'
+                    }
+                  },
+                },
                 { title: t('order.unitPrice'), dataIndex: 'unitPrice', render: (v: number) => `¥${v.toFixed(2)}` },
                 { title: t('common.quantity'), dataIndex: 'quantity' },
                 { title: t('order.subtotal'), dataIndex: 'amount', render: (v: number) => `¥${v.toFixed(2)}` },

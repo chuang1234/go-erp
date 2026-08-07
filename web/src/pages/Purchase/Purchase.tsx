@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
   Table,
   Button,
@@ -18,6 +18,7 @@ import {
 } from 'antd'
 import { PlusOutlined, ReloadOutlined, DeleteOutlined, EyeOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
+import type { FormInstance } from 'antd/es/form'
 import {
   getPurchaseList,
   createPurchase,
@@ -25,10 +26,11 @@ import {
   deletePurchase,
   getPurchaseById,
   getProductList,
+  getProductDetail,
   getWarehouseList,
   getSupplierList,
 } from '@/api'
-import type { PurchaseOrder, Product, Warehouse, Supplier, CreatePurchaseOrderRequest, PurchaseOrderItemInput, ListQuery } from '@/types'
+import type { PurchaseOrder, Product, ProductSku, Warehouse, Supplier, CreatePurchaseOrderRequest, PurchaseOrderItemInput, ListQuery } from '@/types'
 import { useTranslation } from '@/i18n'
 import { SearchForm } from '@/components/SearchForm'
 import type { SearchField } from '@/components/SearchForm'
@@ -48,6 +50,108 @@ const STATUS_COLOR: Record<string, string> = {
   cancelled: 'red',
 }
 
+interface ItemRowProps {
+  name: number
+  rest: Record<string, unknown>
+  products: Product[]
+  skuMap: Record<number, ProductSku[]>
+  setSkuMap: React.Dispatch<React.SetStateAction<Record<number, ProductSku[]>>>
+  onRemove: () => void
+  t: (key: string) => string
+  form: FormInstance
+}
+
+function PurchaseItemRow({ name, rest, products, skuMap, setSkuMap, onRemove, t, form }: ItemRowProps) {
+  const productId = Form.useWatch(['items', name, 'productId'], form)
+
+  useEffect(() => {
+    if (!productId || skuMap[productId]) return
+    getProductDetail(productId)
+      .then((res) => {
+        setSkuMap((prev) => ({ ...prev, [productId]: res.data.skus || [] }))
+      })
+      .catch(() => {
+        // 拦截器已处理
+      })
+  }, [productId, skuMap, setSkuMap])
+
+  useEffect(() => {
+    const skuId = form.getFieldValue(['items', name, 'skuId'])
+    const skus = skuMap[productId] || []
+    if (productId && skuId && !skus.find((s) => s.id === skuId)) {
+      form.setFieldValue(['items', name, 'skuId'], undefined)
+    }
+  }, [productId, skuMap, name, form])
+
+  const skuOptions = useMemo(() => {
+    return (skuMap[productId] || []).map((sku) => {
+      let spec = ''
+      try {
+        const arr = JSON.parse(sku.specSnapshot || '[]') as { name: string; value: string }[]
+        spec = arr.map((kv) => kv.value).join('/')
+      } catch {
+        spec = ''
+      }
+      const label = spec ? `${sku.skuCode}（${spec}）` : sku.skuCode
+      return { value: sku.id, label }
+    })
+  }, [productId, skuMap])
+
+  return (
+    <Space align="baseline" className="purchase-item-row">
+      <Form.Item
+        {...rest}
+        name={[name, 'productId']}
+        rules={[{ required: true, message: t('order.selectProduct') }]}
+        className="purchase-item-product"
+      >
+        <Select
+          placeholder={t('order.selectProduct')}
+          showSearch
+          optionFilterProp="label"
+          options={products.map((p) => ({
+            value: p.id,
+            label: p.name,
+          }))}
+        />
+      </Form.Item>
+      <Form.Item
+        {...rest}
+        name={[name, 'skuId']}
+        rules={[{ required: true, message: t('purchase.selectSku') }]}
+        className="purchase-item-sku"
+      >
+        <Select
+          placeholder={t('purchase.selectSku')}
+          showSearch
+          optionFilterProp="label"
+          options={skuOptions}
+          disabled={!productId}
+        />
+      </Form.Item>
+      <Form.Item
+        {...rest}
+        name={[name, 'quantity']}
+        rules={[{ required: true, message: t('common.pleaseEnterQuantity') }]}
+        className="purchase-item-qty"
+      >
+        <InputNumber min={1} precision={0} placeholder={t('common.quantity')} className="full-width" />
+      </Form.Item>
+      <Form.Item
+        {...rest}
+        name={[name, 'unitPrice']}
+        rules={[{ required: true, message: t('purchase.unitPriceRequired') }]}
+        className="purchase-item-price"
+      >
+        <InputNumber min={0} precision={2} placeholder={t('purchase.unitPrice')} className="full-width" />
+      </Form.Item>
+      <Button type="link" danger onClick={onRemove}>
+        {t('common.delete')}
+      </Button>
+    </Space>
+  )
+}
+
 export default function Purchase() {
   const { t } = useTranslation()
   const [data, setData] = useState<PurchaseOrder[]>([])
@@ -59,6 +163,7 @@ export default function Purchase() {
   const [products, setProducts] = useState<Product[]>([])
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  const [skuMap, setSkuMap] = useState<Record<number, ProductSku[]>>({})
   const [detail, setDetail] = useState<PurchaseOrder | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [form] = Form.useForm()
@@ -127,7 +232,7 @@ export default function Purchase() {
   const openCreate = async () => {
     await loadOptions()
     form.resetFields()
-    form.setFieldsValue({ items: [{ productId: undefined, quantity: 1, unitPrice: 0 }] })
+    form.setFieldsValue({ items: [{ productId: undefined, skuId: undefined, quantity: 1, unitPrice: 0 }] })
     setModalOpen(true)
   }
 
@@ -136,8 +241,9 @@ export default function Purchase() {
       const v = await form.validateFields()
       setSubmitting(true)
       const items: PurchaseOrderItemInput[] = (v.items || []).map(
-        (it: { productId: number; quantity: number; unitPrice: number }) => ({
+        (it: { productId: number; skuId: number; quantity: number; unitPrice: number }) => ({
           productId: it.productId,
+          skuId: it.skuId,
           quantity: it.quantity,
           unitPrice: it.unitPrice,
         }),
@@ -289,7 +395,7 @@ export default function Purchase() {
         onOk={handleSubmit}
         onCancel={() => setModalOpen(false)}
         confirmLoading={submitting}
-        width={680}
+        width={760}
         destroyOnClose
       >
         <Form form={form} layout="vertical" className="modal-form">
@@ -321,43 +427,17 @@ export default function Purchase() {
             {(fields, { add, remove }) => (
               <>
                 {fields.map(({ key, name, ...rest }) => (
-                  <Space key={key} align="baseline" className="purchase-item-row">
-                    <Form.Item
-                      {...rest}
-                      name={[name, 'productId']}
-                      rules={[{ required: true, message: t('order.selectProduct') }]}
-                      className="purchase-item-product"
-                    >
-                      <Select
-                        placeholder={t('order.selectProduct')}
-                        showSearch
-                        optionFilterProp="label"
-                        options={products.map((p) => ({
-                          value: p.id,
-                          label: `${p.name}`,
-                        }))}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      {...rest}
-                      name={[name, 'quantity']}
-                      rules={[{ required: true, message: t('common.pleaseEnterQuantity') }]}
-                      className="purchase-item-qty"
-                    >
-                      <InputNumber min={1} precision={0} placeholder={t('common.quantity')} className="full-width" />
-                    </Form.Item>
-                    <Form.Item
-                      {...rest}
-                      name={[name, 'unitPrice']}
-                      rules={[{ required: true, message: t('purchase.unitPriceRequired') }]}
-                      className="purchase-item-price"
-                    >
-                      <InputNumber min={0} precision={2} placeholder={t('purchase.unitPrice')} className="full-width" />
-                    </Form.Item>
-                    <Button type="link" danger onClick={() => remove(name)}>
-                      {t('common.delete')}
-                    </Button>
-                  </Space>
+                  <PurchaseItemRow
+                    key={key}
+                    name={name}
+                    rest={rest}
+                    products={products}
+                    skuMap={skuMap}
+                    setSkuMap={setSkuMap}
+                    onRemove={() => remove(name)}
+                    t={t}
+                    form={form}
+                  />
                 ))}
                 <Button type="dashed" onClick={() => add({ quantity: 1, unitPrice: 0 })} block icon={<PlusOutlined />}>
                   {t('purchase.addItem')}
@@ -368,7 +448,7 @@ export default function Purchase() {
         </Form>
       </Modal>
 
-      <Drawer maskClosable={false} title={t('purchase.detail')} width={520} open={detailOpen} onClose={() => setDetailOpen(false)}>
+      <Drawer maskClosable={false} title={t('purchase.detail')} width={560} open={detailOpen} onClose={() => setDetailOpen(false)}>
         {detail && (
           <>
             <Descriptions column={1} bordered size="small">
@@ -393,6 +473,19 @@ export default function Purchase() {
               pagination={false}
               columns={[
                 { title: t('common.product'), dataIndex: 'productName' },
+                { title: t('common.sku'), dataIndex: 'skuCode' },
+                {
+                  title: t('product.spec'),
+                  dataIndex: 'specs',
+                  render: (v: string) => {
+                    try {
+                      const arr = JSON.parse(v || '[]') as { name: string; value: string }[]
+                      return arr.map((kv) => `${kv.name}:${kv.value}`).join(' / ') || '-'
+                    } catch {
+                      return v || '-'
+                    }
+                  },
+                },
                 { title: t('purchase.unitPrice'), dataIndex: 'unitPrice', render: (v: number) => `¥${v.toFixed(2)}` },
                 { title: t('common.quantity'), dataIndex: 'quantity' },
                 { title: t('order.subtotal'), dataIndex: 'amount', render: (v: number) => `¥${v.toFixed(2)}` },
