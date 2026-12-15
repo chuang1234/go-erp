@@ -1,0 +1,32 @@
+# 本地开发用的 MySQL。映射到 3307，避免和本机已有的 3306 冲突。
+#   docker compose up -d
+#   docker compose down          # 停止，数据保留
+#   docker compose down -v       # 连数据一起删
+#
+# 注意：mysql:5.7 只有 amd64 镜像。Apple Silicon / ARM 机器请把 tag 换成 mysql:8.0。
+# 账号密码要和 configs/config.yaml 的 database 段一致（默认 erp_dev_pwd / go_erp）。
+
+services:
+  mysql:
+    image: mysql:5.7
+    container_name: go-erp-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: erp_dev_pwd
+      MYSQL_DATABASE: go_erp
+      TZ: Asia/Shanghai
+    ports:
+      - "3307:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-perp_dev_pwd"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mysql-data:

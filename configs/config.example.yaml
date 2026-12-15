@@ -1,0 +1,64 @@
+# 配置模板 —— 复制成 config.yaml 再改：
+#   cp configs/config.example.yaml configs/config.yaml
+# config.yaml 已在 .gitignore 里，可以放心填真实密码，不会被提交。
+# 所有值都可以被同名环境变量覆盖（环境变量优先级更高）。
+
+server:
+  port: 8080
+  mode: debug            # debug | release | test
+
+# 数据库
+# 配合 docker-compose.yml 时端口是 3307；用本机 MySQL 改成 3306。
+# 环境变量：DB_HOST DB_PORT DB_USER DB_PASSWORD DB_NAME
+database:
+  driver: mysql          # mysql | postgres
+  host: localhost
+  port: 3307
+  user: root
+  password: "erp_dev_pwd"
+  name: go_erp
+
+# JWT / 令牌  环境变量：JWT_SECRET
+jwt:
+  secret: "change-me-to-a-random-string"   # 生产环境务必替换
+  accessExp: 2           # 访问令牌有效期（小时）
+  refreshExp: 168        # 刷新令牌有效期（小时，7 天）
+
+# 日志
+log:
+  level: info            # debug | info | warn | error
+  format: console        # console | json
+  output: stdout         # stdout | file
+
+# 大模型客户端 —— 智能问数用。只依赖 internal/nlq/llm.go 的 LLM 接口，换模型不用改代码。
+# provider:
+#   ollama -> 本地部署，数据不出本机、零 token 成本
+#   openai -> 任何 OpenAI 兼容端点：
+#             DeepSeek  https://api.deepseek.com/v1
+#             通义千问   https://dashscope.aliyuncs.com/compatible-mode/v1
+#             本机Ollama http://localhost:11434/v1
+# 环境变量：LLM_PROVIDER LLM_MODEL LLM_BASE_URL LLM_API_KEY LLM_ENABLED
+llm:
+  provider: "ollama"
+  model: "qwen2.5:14b"                     # 自由 SQL 建议用代码专用的 qwen2.5-coder:14b
+  baseURL: "http://localhost:11434"
+  apiKey: ""                               # 云端必填；Ollama 留空
+  timeoutSec: 120
+  enabled: false                           # 用不到智能问数就保持 false
+
+  # 主模型「不可达 / 超时」时自动降级。模型返回内容有误不会触发（那由 correctSQL 重试处理）。
+  # fallback:
+  #   provider: "ollama"
+  #   model: "qwen2.5:7b"
+  #   baseURL: "http://localhost:11434"
+  #   timeoutSec: 120
+
+# 智能问数（自然语言 → 只读 SQL → 中文答复），详见 docs/nlq.md
+# 环境变量：NLQ_ALLOW_FREE_SQL NLQ_USE_TEMPLATES TAVILY_API_KEY NLQ_WEB_SEARCH
+nlq:
+  enabled: false         # 是否开放 POST /api/v1/nlq
+  maxRows: 200           # 单次查询结果截断行数
+  allowFreeSQL: true     # 模板未命中时允许模型自由生成只读 SQL
+  useTemplates: false    # true = 先走模板；false = 跳过模板直奔自由 SQL
+  tavilyApiKey: ""       # 联网检索（https://tavily.com），留空则不联网
+  webSearch: false
